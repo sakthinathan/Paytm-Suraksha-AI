@@ -2,37 +2,44 @@
 
 ## Purpose and scope
 
-Paytm Suraksha AI is a hackathon prototype for a merchant-authorised, moment-of-need stock/transit protection journey. It is not an official Paytm product, a live insurance distribution platform, or a real insurer integration. Phase 1 establishes the monorepo, service boundary, persistence setup, health endpoint, and merchant shell.
+Paytm Suraksha AI is a hackathon prototype for a merchant-authorised, moment-of-need stock/transit protection journey. It is not an official Paytm product, a live insurance distribution platform, or a real insurer integration. Phase 1 supplied the Vite/React shell and FastAPI/persistence foundation. Task 002 adds Supabase identity, merchant-scoped authorization, consent and audit history. Payment-event processing and insurance offers remain out of scope.
 
 ## System context
 
 ```mermaid
 flowchart LR
-  M[Merchant browser] -->|REST over HTTPS| F[React + TypeScript]
-  F -->|JSON REST| API[FastAPI]
-  API --> AUTH[Auth / merchant context]
-  API --> DB[(PostgreSQL / Supabase)]
-  API --> STORE[Supabase Storage: private invoice objects]
-  API --> AI[Approved AI/OCR adapter]
-  API --> INS[Mock insurer adapter]
+  M[Merchant browser] --> F[React + TypeScript]
+  F -->|Supabase Auth SDK| SA[Supabase Auth]
+  F -->|REST + access token| API[FastAPI]
+  API -->|JWKS or configured legacy HS256 secret| SA
+  API -->|merchant scoped queries| DB[(PostgreSQL / Supabase)]
+  API -->|consent audit records| DB
 ```
 
-External payment systems are deliberately absent. Payment events are synthetic and only available after explicit consent. Supabase Auth may provide identity; backend authorization must validate the JWT and derive merchant scope. Database access is server-authorised, with RLS recommended as defense in depth when using Supabase.
+The browser uses Supabase Auth for email/password registration, login, refresh and logout. It sends the access token to FastAPI over REST. FastAPI verifies signature, issuer, audience, expiry and subject; the subject UUID becomes the authenticated identity. Every merchant and consent operation derives its merchant from that identity, never from a client-selected merchant ID. No Supabase service-role key is sent to the browser. A deliberately opt-in local development identity can be enabled only with `APP_ENV=development` and `DEV_AUTH_ENABLED=true`; production configuration rejects that combination.
 
 ## Backend modules
 
-FastAPI routes handle transport and validation. Independent services own auth, merchants, consent, simulated events/risk detection, invoices and extraction, product catalogue, deterministic eligibility/pricing, grounded explanations, offers, mock insurer/policy, audit logging, and analytics. AI adapters return schema-validated extraction or approved-content explanations; deterministic rules own all decisions and policy state transitions.
+- `core.auth`: bearer token verification and authenticated-user context.
+- `api.merchants`: create/read/update the one merchant profile attached to the identity.
+- `api.consents` and `services.consent_service`: grant, current state, history, revocation, re-consent and enforcement helper.
+- `models.consent.AuditLog`: append-only action records for consent grant/revoke.
 
-## Key safeguards
+Existing service boundaries for invoice processing, deterministic eligibility/pricing, approved-content explanations, offers, mock policy and analytics remain future phases.
 
-- No payment credentials, real payment connections, premium collection, or live policy issuance.
-- Consent must be active before event processing or offer generation; revocation blocks future processing.
-- Invoice output is untrusted until validated and merchant-confirmed.
-- AI cannot select eligibility, calculate premium, or issue policies.
-- Explain coverage, limits, exclusions, and waiting periods using approved sample product data only.
-- Label all generated policies `DEMO / SIMULATED`; log key business decisions.
-- Secrets and service-role keys stay on the backend.
+## Consent lifecycle
 
-## Deployment shape
+Each consent category has an independent current state. A grant is an explicit action that creates a record with the purpose and text version and writes an audit row. Revocation sets `revoked_at` on that grant record and writes a separate audit row. A later re-consent creates a new grant record; history and audit rows remain available. `assert_active_consent` is the server-side gate for future event, invoice or notification processors. Missing and revoked consent raise `ConsentRequiredError`.
 
-Local development runs Vite and FastAPI separately. A later demo deployment can host static frontend and API separately, with TLS, managed PostgreSQL, private storage, server-side secrets, request logging, rate limits, and explicit demo banners. This prototype has no production security review.
+## Security and data access
+
+- Access tokens are validated on all merchant and consent routes.
+- Merchant scope is derived from the verified Supabase `sub` UUID; cross-merchant lookups return 404.
+- Unique `auth_user_id` enforces one profile per Supabase user. Existing Phase 1 merchant rows are preserved and backfilled with owner/business fields; they remain unlinked until an explicit safe account-linking process is designed.
+- Local development authentication is a clearly labeled convenience, disabled by default in application settings and rejected outside development.
+- Database access is server-authorised. For Supabase deployments, enable RLS as defense in depth and use policies for direct client access only where needed. Service-role keys stay server-side.
+- Do not log credentials, access tokens, invoice contents or unnecessary personal data.
+
+## Deployment notes
+
+Configure TLS, Supabase Auth email/password settings, exact frontend origins, backend secrets and a managed PostgreSQL `DATABASE_URL`. The migration uses SQLAlchemy UUIDs, foreign keys, JSON audit details, indexes and a partial unique index for active consent. SQLite migrations and tests are verified locally; no PostgreSQL/Supabase credentials were available for a live connection test.

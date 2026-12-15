@@ -1,4 +1,5 @@
 """Create merchants table."""
+
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
@@ -19,8 +20,12 @@ def upgrade() -> None:
         sa.Column("business_name", sa.String(length=160), nullable=False),
         sa.Column("preferred_language", sa.String(length=10), nullable=False, server_default="en"),
         sa.Column("status", sa.String(length=16), nullable=False, server_default="active"),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
-        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
+        ),
+        sa.Column(
+            "updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
+        ),
         sa.UniqueConstraint("phone", name="uq_merchants_phone"),
     )
     op.create_index("ix_merchants_phone", "merchants", ["phone"], unique=False)

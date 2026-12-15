@@ -1,61 +1,118 @@
-import { useState } from 'react'
-import { ArrowDownLeft, ArrowUpRight, Bell, ChevronDown, CircleHelp, Clock3, Coins, ShieldCheck, Sparkles, Store, WalletCards } from 'lucide-react'
-import { createMerchant } from '../services/api'
-import type { Merchant } from '../types/merchant'
+import { useCallback, useEffect, useState } from 'react'
+import { Bell, Clock3, LogOut, ShieldCheck, Store, UserRound } from 'lucide-react'
+import { AuthScreen } from '../components/AuthScreen'
+import { ConsentHistory } from '../components/ConsentHistory'
+import { ConsentPreferences } from '../components/ConsentPreferences'
+import { MerchantProfileForm } from '../components/MerchantProfileForm'
+import { createLocalSession, login, logout, register, restoreSession, supabase, watchSession, type AuthSession } from '../services/auth'
+import { ApiError, createProfile, getConsentHistory, getCurrentConsents, getMyProfile, grantConsent, revokeConsent, updateProfile } from '../services/api'
+import type { ConsentRecord, ConsentType, CurrentConsent, Merchant, MerchantCreate, MerchantUpdate } from '../types/merchant'
+
+type View = 'overview' | 'profile' | 'consent' | 'history'
 
 export default function App() {
-  const [merchant, setMerchant] = useState<Merchant | null>(() => {
-    const saved = localStorage.getItem('suraksha-merchant')
-    return saved ? JSON.parse(saved) as Merchant : null
-  })
+  const [session, setSession] = useState<AuthSession | null>(null)
+  const [merchant, setMerchant] = useState<Merchant | null>(null)
+  const [profileMissing, setProfileMissing] = useState(false)
+  const [consents, setConsents] = useState<CurrentConsent[]>([])
+  const [history, setHistory] = useState<ConsentRecord[]>([])
+  const [view, setView] = useState<View>('overview')
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
 
-  async function onboard(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setBusy(true); setError('')
-    const form = new FormData(event.currentTarget)
+  useEffect(() => {
+    let active = true
+    restoreSession().then(value => { if (active) setSession(value) }).catch(reason => setError(reason instanceof Error ? reason.message : 'Could not restore sign in.')).finally(() => { if (active) setLoading(false) })
+    return watchSession(value => { if (active) setSession(value) })
+  }, [])
+
+  const loadProfile = useCallback(async (current: AuthSession) => {
+    setError('')
     try {
-      const created = await createMerchant({
-        display_name: String(form.get('name')), phone: String(form.get('phone')),
-        business_name: String(form.get('business')), preferred_language: 'en',
-      })
-      localStorage.setItem('suraksha-merchant', JSON.stringify(created))
-      setMerchant(created)
+      const result = await getMyProfile(current.accessToken)
+      setMerchant(result); setProfileMissing(false)
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not create demo profile. Is the API running?')
-    } finally { setBusy(false) }
+      if (reason instanceof ApiError && reason.status === 404) { setMerchant(null); setProfileMissing(true) }
+      else if (reason instanceof ApiError && reason.status === 401) { void logout(current.isLocal); setSession(null); setError('Your sign-in expired. Please sign in again.') }
+      else setError(reason instanceof Error ? reason.message : 'Could not load your merchant profile.')
+    }
+  }, [])
+
+  useEffect(() => {
+    setMerchant(null); setConsents([]); setHistory([]); setProfileMissing(false)
+    if (session) void loadProfile(session)
+  }, [session, loadProfile])
+
+  const refreshConsents = useCallback(async () => {
+    if (!session) return
+    const values = await getCurrentConsents(session.accessToken)
+    setConsents(values)
+  }, [session])
+
+  useEffect(() => { if (session && merchant && (view === 'consent' || view === 'overview')) void refreshConsents().catch(reason => setError(reason.message)) }, [session, merchant, view, refreshConsents])
+  useEffect(() => { if (session && merchant && view === 'history') void getConsentHistory(session.accessToken).then(setHistory).catch(reason => setError(reason.message)) }, [session, merchant, view])
+
+  async function saveProfile(payload: MerchantCreate | MerchantUpdate) {
+    if (!session) return
+    if (profileMissing) {
+      await createProfile(session.accessToken, payload as MerchantCreate)
+      setProfileMissing(false)
+    } else {
+      await updateProfile(session.accessToken, payload as MerchantUpdate)
+    }
+    await loadProfile(session)
+    setView('overview')
   }
 
-  if (!merchant) return <main className="welcome-shell">
-    <div className="welcome-card">
-      <Brand />
-      <div className="welcome-copy"><span className="eyebrow">MADE FOR YOUR EVERYDAY</span><h1>A little more<br/><em>peace of mind.</em></h1><p>See how timely stock protection could fit into your business journey.</p></div>
-      <form className="onboard-form" onSubmit={onboard}>
-        <label>Your name<input name="name" placeholder="e.g. Asha Rao" required maxLength={120}/></label>
-        <label>Business name<input name="business" placeholder="e.g. Asha Stores" required maxLength={160}/></label>
-        <label>Mobile number<input name="phone" inputMode="tel" placeholder="10-digit mobile number" required pattern="\+?\d{10,15}"/></label>
-        {error && <p className="error-message" role="alert">{error}</p>}
-        <button className="primary-button" disabled={busy}>{busy ? 'Creating profile…' : 'Continue to dashboard'} <ArrowUpRight size={18}/></button>
-        <p className="privacy-note"><ShieldCheck size={15}/> Your information stays within this demo.</p>
-      </form>
-      <DemoNote/>
-    </div>
-  </main>
+  async function handleGrant(type: ConsentType) {
+    if (!session) return
+    await grantConsent(session.accessToken, type)
+    await refreshConsents()
+  }
 
-  return <div className="app-shell">
-    <aside className="sidebar"><Brand/><div className="sidebar-label">WORKSPACE</div><button className="nav-item active"><span className="nav-icon"><Store size={18}/></span> Overview</button><button className="nav-item" disabled><span className="nav-icon"><WalletCards size={18}/></span> My protection <span className="soon">SOON</span></button><button className="nav-item" disabled><span className="nav-icon"><Clock3 size={18}/></span> Activity <span className="soon">SOON</span></button><div className="sidebar-bottom"><button className="nav-item" disabled><CircleHelp size={18}/> Help & support</button><div className="profile-mini"><div className="avatar">{merchant.display_name.slice(0,1)}</div><div><b>{merchant.display_name}</b><span>{merchant.business_name}</span></div><ChevronDown size={16}/></div></div></aside>
-    <main className="main-area"><header className="topbar"><div><span className="crumb">Workspace</span><span className="crumb-slash">/</span><b>Overview</b></div><div className="topbar-right"><span className="demo-pill"><span/> Prototype mode</span><button className="icon-button" aria-label="Notifications"><Bell size={18}/><i/></button><div className="avatar small">{merchant.display_name.slice(0,1)}</div></div></header>
-      <section className="dashboard-content"><div className="greeting-row"><div><p className="date-label">TUESDAY, 15 DECEMBER 2026</p><h1>Good morning, {merchant.display_name.split(' ')[0]} <span>✳</span></h1><p className="subtitle">Here’s what’s happening with your business today.</p></div><button className="outline-button" onClick={() => {localStorage.removeItem('suraksha-merchant');setMerchant(null)}}>Switch demo profile</button></div>
-        <div className="hero-card"><div className="hero-orb orb-one"/><div className="hero-orb orb-two"/><div className="hero-copy"><span className="hero-tag"><Sparkles size={14}/> A SAFER WAY TO RESTOCK</span><h2>Protection that meets<br/>you <em>in the moment.</em></h2><p>When a purchase event is detected, discover a relevant stock protection offer. You stay in control at every step.</p><button className="hero-button" disabled>Explore how it works <ArrowUpRight size={17}/></button></div><div className="hero-art"><div className="art-circle"><div className="shield-art"><ShieldCheck size={42}/></div><span className="art-spark spark-a">✦</span><span className="art-spark spark-b">✧</span><div className="art-card"><span>STOCK COVER</span><b>Ready when you are</b><div className="art-line"/></div></div></div></div>
-        <div className="section-heading"><div><h2>Your business at a glance</h2><p>Simple insights to help you stay prepared.</p></div><span className="updated-label"><span/> DEMO DATA</span></div>
-        <div className="stats-grid"><article className="stat-card"><div className="stat-top"><span>Business balance</span><span className="stat-icon mint"><WalletCards size={17}/></span></div><strong>₹ 24,850<span className="masked">.00</span></strong><div className="stat-foot"><span className="trend"><ArrowUpRight size={14}/> 8.2%</span> <span>vs. last month</span></div></article><article className="stat-card"><div className="stat-top"><span>Money in</span><span className="stat-icon blue"><ArrowDownLeft size={17}/></span></div><strong>₹ 18,420</strong><div className="stat-foot"><span className="trend"><ArrowUpRight size={14}/> 12.4%</span> <span>this month</span></div></article><article className="stat-card"><div className="stat-top"><span>Money out</span><span className="stat-icon peach"><ArrowUpRight size={17}/></span></div><strong>₹ 8,240</strong><div className="stat-foot"><span className="neutral">On track</span> <span>this month</span></div></article><article className="stat-card"><div className="stat-top"><span>Protection status</span><span className="stat-icon lilac"><ShieldCheck size={17}/></span></div><strong className="unprotected">Not enrolled</strong><div className="stat-foot"><span>Explore an offer when eligible</span></div></article></div>
-        <div className="lower-grid"><section className="panel events-panel"><div className="panel-heading"><div><h3>Recent activity</h3><p>Your latest business transactions</p></div><button className="text-link" disabled>View all <ArrowUpRight size={14}/></button></div><div className="activity-row"><span className="event-icon received"><ArrowDownLeft size={17}/></span><div className="activity-desc"><b>Payment received</b><span>Today, 10:42 AM · UPI</span></div><strong className="amount-in">+ ₹ 2,450</strong></div><div className="activity-row"><span className="event-icon sent"><ArrowUpRight size={17}/></span><div className="activity-desc"><b>Supplier payment</b><span>Yesterday, 4:18 PM · UPI</span></div><strong>− ₹ 3,200</strong></div><div className="activity-row"><span className="event-icon received"><ArrowDownLeft size={17}/></span><div className="activity-desc"><b>Payment received</b><span>Yesterday, 11:06 AM · UPI</span></div><strong className="amount-in">+ ₹ 1,180</strong></div><div className="simulated-label">Illustrative sample activity · not connected to payment systems</div></section><section className="panel insight-panel"><div className="insight-top"><span className="insight-icon"><Sparkles size={18}/></span><span className="insight-label">A QUICK NOTE</span></div><h3>Small steps, stronger<br/>foundations.</h3><p>Keep your purchase invoices handy. They can help you understand a relevant protection option when one becomes available.</p><div className="insight-bottom"><span><Coins size={16}/> Built around your business rhythm</span><span className="insight-dots">● ● ●</span></div></section></div>
-        <footer className="page-footer"><span>© 2026 Data Nova · Hackathon prototype</span><span>Demo experience · No real insurance or payments</span></footer>
-      </section>
-    </main>
-  </div>
+  async function handleRevoke(id: string) {
+    if (!session) return
+    await revokeConsent(session.accessToken, id)
+    await refreshConsents()
+  }
+
+  async function handleLogout() {
+    await logout(session?.isLocal)
+    setSession(null); setMerchant(null); setView('overview')
+  }
+
+  if (loading) return <main className="loading-screen">Loading secure session…</main>
+  if (!session) return <AuthScreen supabaseAvailable={Boolean(supabase)} devAuthEnabled={import.meta.env.VITE_DEV_AUTH_ENABLED === 'true'} onLogin={login} onRegister={register} onDevLogin={createLocalSession} onAuthenticated={setSession}/>
+  if (profileMissing) return <main className="welcome-shell"><section className="profile-onboard-card"><Brand/><div className="profile-onboard-intro"><span className="eyebrow">MERCHANT PROFILE</span><h1>Tell us about<br/><em>your business.</em></h1><p>Your profile is linked to your authenticated account. Fields are used to personalize the demo experience.</p></div><MerchantProfileForm onSave={saveProfile}/><DemoNote local={session.isLocal}/></section></main>
+
+  return <div className="app-shell"><aside className="sidebar"><Brand/><div className="sidebar-label">YOUR ACCOUNT</div>
+    <NavButton active={view === 'overview'} icon={<Store size={18}/>} label="Overview" onClick={() => setView('overview')}/>
+    <NavButton active={view === 'profile'} icon={<UserRound size={18}/>} label="Merchant profile" onClick={() => setView('profile')}/>
+    <NavButton active={view === 'consent'} icon={<ShieldCheck size={18}/>} label="Consent preferences" onClick={() => setView('consent')}/>
+    <NavButton active={view === 'history'} icon={<Clock3 size={18}/>} label="Consent history" onClick={() => setView('history')}/>
+    <div className="sidebar-bottom"><button className="nav-item" onClick={() => void handleLogout()}><LogOut size={17}/> Sign out</button><div className="profile-mini"><div className="avatar">{merchant?.owner_name.slice(0,1) ?? 'M'}</div><div><b>{merchant?.owner_name}</b><span>{merchant?.business_name}</span></div></div></div>
+  </aside>
+  <main className="main-area"><header className="topbar"><div><span className="crumb">Account</span><span className="crumb-slash">/</span><b>{viewTitle(view)}</b></div><div className="topbar-right">{session.isLocal && <span className="demo-pill"><span/> Local development identity</span>}<button className="icon-button" aria-label="Notifications"><Bell size={18}/></button><div className="avatar small">{merchant?.owner_name.slice(0,1) ?? 'M'}</div></div></header>
+    <section className="dashboard-content account-content">{error && <p className="error-message page-error" role="alert">{error}</p>}
+      {view === 'overview' && <><div className="greeting-row"><div><p className="date-label">MERCHANT ACCOUNT</p><h1>Welcome, {merchant?.owner_name.split(' ')[0]}</h1><p className="subtitle">Your account and permissions are managed here.</p></div><button className="outline-button" onClick={() => setView('consent')}>Review consents</button></div>
+        <div className="account-hero"><div><span className="hero-tag"><ShieldCheck size={14}/> YOUR PRIVACY, YOUR CHOICE</span><h2>Stay in control of<br/><em>your data.</em></h2><p>Each use of your information has a separate permission. Grant only what you want, and revoke it any time.</p><button className="hero-button" onClick={() => setView('consent')}>Manage consent preferences <span>→</span></button></div><div className="account-hero-icon"><ShieldCheck size={58}/></div></div>
+        <div className="section-heading"><div><h2>Account overview</h2><p>Identity and privacy status</p></div><span className="updated-label"><span/> SECURE PROFILE</span></div>
+        <div className="overview-grid"><article className="overview-card"><span className="overview-icon"><UserRound size={18}/></span><small>MERCHANT</small><b>{merchant?.business_name}</b><p>{merchant?.owner_name} · {merchant?.business_type}</p><button className="text-button grant-button" onClick={() => setView('profile')}>View profile →</button></article><article className="overview-card"><span className="overview-icon"><ShieldCheck size={18}/></span><small>CONSENT STATUS</small><b>{consents.filter(item => item.status === 'granted').length} of 4 permissions granted</b><p>Each purpose is controlled separately.</p><button className="text-button grant-button" onClick={() => setView('consent')}>Manage permissions →</button></article></div>
+        <div className="privacy-footnote">No live payment data is connected. Future event processing remains blocked until the relevant consent is active.</div></>}
+      {view === 'profile' && (
+        <PageHeader eyebrow="YOUR DETAILS" title="Merchant profile" subtitle="Your profile is scoped to the signed-in Supabase identity.">
+          <MerchantProfileForm key={merchant?.updated_at} initial={merchant} onSave={saveProfile}/>
+        </PageHeader>
+      )}
+      {view === 'consent' && <PageHeader eyebrow="PRIVACY SETTINGS" title="Consent preferences" subtitle="Each permission is separate and optional. Nothing is selected automatically."><div className="consent-explainer"><ShieldCheck size={18}/><p>Grant a permission only after reading its purpose. Revoking it blocks future processing for that purpose. Earlier consent records remain in your history.</p></div><ConsentPreferences consents={consents} onGrant={handleGrant} onRevoke={handleRevoke}/><button className="text-button grant-button history-link" onClick={() => setView('history')}>View consent history →</button></PageHeader>}
+      {view === 'history' && <PageHeader eyebrow="AUDIT TRAIL" title="Consent history" subtitle="A record of every grant and revocation for this merchant."><ConsentHistory records={history}/></PageHeader>}
+      <footer className="page-footer"><span>© 2026 Data Nova · Hackathon prototype</span><span>{session.isLocal ? 'Local-only development identity' : 'Authenticated with Supabase Auth'}</span></footer>
+    </section>
+  </main></div>
 }
 
 function Brand() { return <div className="brand"><div className="brand-mark"><ShieldCheck size={20}/></div><div><b>suraksha<span>ai</span></b><small>BY DATA NOVA</small></div></div> }
-function DemoNote() { return <div className="demo-note"><span className="demo-dot"/><span><b>Hackathon prototype</b><br/>Not an official Paytm product. No real insurance is offered.</span></div> }
+function DemoNote({ local }: { local: boolean }) { return <div className="demo-note"><span className="demo-dot"/><span><b>{local ? 'Local development identity' : 'Hackathon prototype'}</b><br/>Not an official Paytm product. No real insurance is offered.</span></div> }
+function NavButton({ active, icon, label, onClick }: { active: boolean; icon: React.ReactNode; label: string; onClick: () => void }) { return <button className={`nav-item ${active ? 'active' : ''}`} onClick={onClick}><span className="nav-icon">{icon}</span>{label}</button> }
+function PageHeader({ eyebrow, title, subtitle, children }: { eyebrow: string; title: string; subtitle: string; children: React.ReactNode }) { return <div className="page-section"><p className="date-label">{eyebrow}</p><h1 className="page-title">{title}</h1><p className="subtitle page-subtitle">{subtitle}</p><div className="page-section-content">{children}</div></div> }
+function viewTitle(view: View) { return ({overview:'Overview',profile:'Merchant profile',consent:'Consent preferences',history:'Consent history'})[view] }

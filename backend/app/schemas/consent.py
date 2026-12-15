@@ -1,0 +1,46 @@
+import uuid
+from datetime import datetime
+from enum import StrEnum
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class ConsentType(StrEnum):
+    PAYMENT_EVENT_PROCESSING = "payment_event_processing"
+    RESTOCKING_DETECTION = "restocking_detection"
+    INVOICE_PROCESSING = "invoice_processing"
+    INSURANCE_OFFER_NOTIFICATIONS = "insurance_offer_notifications"
+
+
+CONSENT_PURPOSES = {
+    ConsentType.PAYMENT_EVENT_PROCESSING: "Process simulated payment event data to support the merchant journey.",
+    ConsentType.RESTOCKING_DETECTION: "Detect potential restocking opportunities from authorised simulated events.",
+    ConsentType.INVOICE_PROCESSING: "Process invoices you choose to upload and extract purchase details for your review.",
+    ConsentType.INSURANCE_OFFER_NOTIFICATIONS: "Notify you when a relevant demo insurance offer is available for review.",
+}
+
+
+class ConsentGrant(BaseModel):
+    consent_type: ConsentType
+    consent_text_version: str = Field(min_length=1, max_length=32)
+
+
+class ConsentRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    merchant_id: uuid.UUID
+    consent_type: ConsentType
+    purpose: str
+    status: str
+    consent_text_version: str
+    granted_at: datetime
+    revoked_at: datetime | None
+    created_at: datetime
+
+
+class ConsentCurrent(BaseModel):
+    consent_type: ConsentType
+    purpose: str
+    status: str
+    current_record: ConsentRead | None
