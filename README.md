@@ -2,9 +2,9 @@
 
 **Hackathon prototype. Not an official Paytm product.** This prototype uses demo merchant data. It does not connect to payment rails, collect premiums, or issue real policies.
 
-## Task 002 scope
+## Task 003 scope
 
-This phase adds Supabase Auth registration/login/logout and session persistence, authenticated merchant profiles, independent consent preferences, revocation/history, audit logging and server-side consent checks. Payment event processing and insurance offers are not implemented.
+This prototype includes Supabase Auth, authenticated merchant profiles and explicit consent management, plus synthetic payment-event simulation and deterministic restocking detection. Event processing requires both payment-event and restocking consents. Generated events are synthetic (`SIMULATOR`); no live payment credentials or integrations are used. Potential results are demo signals only, not insurance offers or policies.
 
 Read the [HLD](docs/HLD.md), [LLD](docs/LLD.md), [database ERD](docs/DATABASE_ERD.md), [API specification](docs/API_SPEC.md), and [implementation plan](docs/IMPLEMENTATION_PLAN.md).
 
@@ -57,7 +57,7 @@ npm test
 npm run build
 ```
 
-The tests cover protected APIs, invalid/expired JWTs, profile ownership, consent grant/revoke/re-consent, audit records, consent gates, migration backfill, authentication controls and explicit consent controls.
+The tests cover protected APIs, merchant ownership, consent grant/revoke/re-consent and event gates, audit records, idempotency, deterministic decisions, suppression and concurrency, plus frontend authentication, consent and event screens. Migration 0003 creates event/rule/suppression tables and seeds configurable `demo-v1` rules.
 
 ## Security and known limits
 
@@ -65,4 +65,7 @@ The tests cover protected APIs, invalid/expired JWTs, profile ownership, consent
 - Existing Phase 1 merchant rows are retained but remain unlinked to Supabase identities until a verified account-linking flow exists.
 - Server-side authorization is implemented; enable Supabase RLS as additional defense if clients later access tables directly.
 - SQLite migrations and tests are verified. PostgreSQL/Supabase connectivity was not tested because project credentials/database access were not configured in this workspace.
-- JWT verification supports asymmetric JWKS verification and legacy HS256 verification. No custom password storage or live payment/insurance integrations are present.
+- JWT verification supports asymmetric JWKS verification and legacy HS256 verification.
+- Default experimental demo rules: supplier payments categorized as inventory restock/purchase, minimum ₹5,000, at most 2 potential results in a rolling 24 hours, at least 30 minutes apart, and one potential per payment event. These are not insurer-approved underwriting or regulatory requirements.
+- Consent revocation blocks future event creation/evaluation. Previously stored synthetic events, decisions, suppressions and audit records are retained as historical records.
+- No custom password storage, real payment processing, premium calculations, insurance offers or policy issuance are implemented.

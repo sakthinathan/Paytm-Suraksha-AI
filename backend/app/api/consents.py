@@ -16,6 +16,7 @@ from app.services.consent_service import (
     grant_consent,
     revoke_consent,
 )
+from app.services.merchant_service import lock_merchant_for_user
 
 router = APIRouter(prefix="/api/v1/consents", tags=["consents"])
 
@@ -33,7 +34,9 @@ def grant(
     user: AuthenticatedUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ConsentRead:
-    merchant = _owned_profile(db, user)
+    merchant = lock_merchant_for_user(db, user.id)
+    if merchant is None:
+        raise HTTPException(status_code=404, detail="Merchant profile not found")
     try:
         return grant_consent(db, user, merchant, payload.consent_type, payload.consent_text_version)
     except ConsentAlreadyGrantedError as exc:
@@ -60,7 +63,9 @@ def revoke(
     user: AuthenticatedUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ConsentRead:
-    merchant = _owned_profile(db, user)
+    merchant = lock_merchant_for_user(db, user.id)
+    if merchant is None:
+        raise HTTPException(status_code=404, detail="Merchant profile not found")
     try:
         return revoke_consent(db, user, merchant, consent_id)
     except ConsentRevocationError as exc:

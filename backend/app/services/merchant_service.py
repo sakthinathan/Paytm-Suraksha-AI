@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -57,3 +57,13 @@ def update_profile(db: Session, merchant: Merchant, payload: MerchantUpdate) -> 
         raise MerchantProfileExistsError from exc
     db.refresh(merchant)
     return merchant
+
+
+def lock_merchant_for_user(db: Session, user_id: UUID) -> Merchant | None:
+    """Serialize merchant-scoped writes across event evaluation and consent changes."""
+    if db.get_bind().dialect.name == "sqlite":
+        db.execute(text("BEGIN IMMEDIATE"))
+        statement = select(Merchant).where(Merchant.auth_user_id == user_id)
+    else:
+        statement = select(Merchant).where(Merchant.auth_user_id == user_id).with_for_update()
+    return db.scalar(statement)

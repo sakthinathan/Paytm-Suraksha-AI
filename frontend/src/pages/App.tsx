@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Bell, Clock3, LogOut, ShieldCheck, Store, UserRound } from 'lucide-react'
+import { Bell, Clock3, CreditCard, LogOut, ShieldCheck, Store, UserRound } from 'lucide-react'
 import { AuthScreen } from '../components/AuthScreen'
 import { ConsentHistory } from '../components/ConsentHistory'
 import { ConsentPreferences } from '../components/ConsentPreferences'
 import { MerchantProfileForm } from '../components/MerchantProfileForm'
+import { EventDetails, EventHistory, PaymentEventSimulator, RestockingHistory } from '../components/EventTools'
 import { createLocalSession, login, logout, register, restoreSession, supabase, watchSession, type AuthSession } from '../services/auth'
-import { ApiError, createProfile, getConsentHistory, getCurrentConsents, getMyProfile, grantConsent, revokeConsent, updateProfile } from '../services/api'
-import type { ConsentRecord, ConsentType, CurrentConsent, Merchant, MerchantCreate, MerchantUpdate } from '../types/merchant'
+import { ApiError, createProfile, evaluateEvent, getConsentHistory, getCurrentConsents, getEvent, getMyProfile, grantConsent, revokeConsent, updateProfile } from '../services/api'
+import type { ConsentRecord, ConsentType, CurrentConsent, Merchant, MerchantCreate, MerchantUpdate, PaymentEvent, RiskEvent } from '../types/merchant'
 
-type View = 'overview' | 'profile' | 'consent' | 'history'
+type View = 'overview' | 'profile' | 'consent' | 'history' | 'simulator' | 'events' | 'opportunities' | 'event-detail'
 
 export default function App() {
   const [session, setSession] = useState<AuthSession | null>(null)
@@ -19,6 +20,8 @@ export default function App() {
   const [view, setView] = useState<View>('overview')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [selectedEvent, setSelectedEvent] = useState<PaymentEvent | null>(null)
+  const [selectedRisk, setSelectedRisk] = useState<RiskEvent | null>(null)
 
   useEffect(() => {
     let active = true
@@ -90,6 +93,10 @@ export default function App() {
     <NavButton active={view === 'profile'} icon={<UserRound size={18}/>} label="Merchant profile" onClick={() => setView('profile')}/>
     <NavButton active={view === 'consent'} icon={<ShieldCheck size={18}/>} label="Consent preferences" onClick={() => setView('consent')}/>
     <NavButton active={view === 'history'} icon={<Clock3 size={18}/>} label="Consent history" onClick={() => setView('history')}/>
+    <div className="sidebar-label event-nav-label">SIMULATED EVENTS</div>
+    <NavButton active={view === 'simulator'} icon={<CreditCard size={18}/>} label="Event simulator" onClick={() => setView('simulator')}/>
+    <NavButton active={view === 'events' || view === 'event-detail'} icon={<Clock3 size={18}/>} label="Event history" onClick={() => setView('events')}/>
+    <NavButton active={view === 'opportunities'} icon={<ShieldCheck size={18}/>} label="Detection history" onClick={() => setView('opportunities')}/>
     <div className="sidebar-bottom"><button className="nav-item" onClick={() => void handleLogout()}><LogOut size={17}/> Sign out</button><div className="profile-mini"><div className="avatar">{merchant?.owner_name.slice(0,1) ?? 'M'}</div><div><b>{merchant?.owner_name}</b><span>{merchant?.business_name}</span></div></div></div>
   </aside>
   <main className="main-area"><header className="topbar"><div><span className="crumb">Account</span><span className="crumb-slash">/</span><b>{viewTitle(view)}</b></div><div className="topbar-right">{session.isLocal && <span className="demo-pill"><span/> Local development identity</span>}<button className="icon-button" aria-label="Notifications"><Bell size={18}/></button><div className="avatar small">{merchant?.owner_name.slice(0,1) ?? 'M'}</div></div></header>
@@ -106,6 +113,10 @@ export default function App() {
       )}
       {view === 'consent' && <PageHeader eyebrow="PRIVACY SETTINGS" title="Consent preferences" subtitle="Each permission is separate and optional. Nothing is selected automatically."><div className="consent-explainer"><ShieldCheck size={18}/><p>Grant a permission only after reading its purpose. Revoking it blocks future processing for that purpose. Earlier consent records remain in your history.</p></div><ConsentPreferences consents={consents} onGrant={handleGrant} onRevoke={handleRevoke}/><button className="text-button grant-button history-link" onClick={() => setView('history')}>View consent history →</button></PageHeader>}
       {view === 'history' && <PageHeader eyebrow="AUDIT TRAIL" title="Consent history" subtitle="A record of every grant and revocation for this merchant."><ConsentHistory records={history}/></PageHeader>}
+      {view === 'simulator' && <PageHeader eyebrow="SIMULATED / DEMO DATA" title="Payment event simulator" subtitle="Create synthetic merchant events and view the deterministic demo evaluation."><PaymentEventSimulator token={session.accessToken} onManageConsent={() => setView('consent')} onCreated={event => { setSelectedEvent(event); setSelectedRisk(null) }}/></PageHeader>}
+      {view === 'events' && <PageHeader eyebrow="SYNTHETIC EVENT LOG" title="Event history" subtitle="Only synthetic events created for your merchant are shown."><EventHistory token={session.accessToken} onSelect={event => { setSelectedEvent(event); setSelectedRisk(event.latest_evaluation ?? null); setView('event-detail') }}/></PageHeader>}
+      {view === 'opportunities' && <PageHeader eyebrow="DETERMINISTIC DEMO RESULTS" title="Restocking detection history" subtitle="Potential restocking signals are experimental and are not insurance offers."><RestockingHistory token={session.accessToken} onSelect={result => { setSelectedRisk(result); void getEvent(session.accessToken, result.payment_event_id).then(setSelectedEvent).catch(reason => setError(reason.message)); setView('event-detail') }}/></PageHeader>}
+      {view === 'event-detail' && <PageHeader eyebrow="SIMULATED EVENT DETAILS" title="Event and evaluation" subtitle="Review the synthetic event and its saved rule result."><EventDetails event={selectedEvent} risk={selectedRisk} onEvaluate={async event => { try { setSelectedRisk(await evaluateEvent(session.accessToken, event.event_id)) } catch (reason) { if (reason instanceof ApiError && reason.status === 403) setError('Consent required. No detection result was created. Manage consent preferences to continue.') ; else setError(reason instanceof Error ? reason.message : 'Could not evaluate event.') } }}/><button className="text-button grant-button history-link" onClick={() => setView('events')}>← Event history</button></PageHeader>}
       <footer className="page-footer"><span>© 2026 Data Nova · Hackathon prototype</span><span>{session.isLocal ? 'Local-only development identity' : 'Authenticated with Supabase Auth'}</span></footer>
     </section>
   </main></div>
@@ -115,4 +126,4 @@ function Brand() { return <div className="brand"><div className="brand-mark"><Sh
 function DemoNote({ local }: { local: boolean }) { return <div className="demo-note"><span className="demo-dot"/><span><b>{local ? 'Local development identity' : 'Hackathon prototype'}</b><br/>Not an official Paytm product. No real insurance is offered.</span></div> }
 function NavButton({ active, icon, label, onClick }: { active: boolean; icon: React.ReactNode; label: string; onClick: () => void }) { return <button className={`nav-item ${active ? 'active' : ''}`} onClick={onClick}><span className="nav-icon">{icon}</span>{label}</button> }
 function PageHeader({ eyebrow, title, subtitle, children }: { eyebrow: string; title: string; subtitle: string; children: React.ReactNode }) { return <div className="page-section"><p className="date-label">{eyebrow}</p><h1 className="page-title">{title}</h1><p className="subtitle page-subtitle">{subtitle}</p><div className="page-section-content">{children}</div></div> }
-function viewTitle(view: View) { return ({overview:'Overview',profile:'Merchant profile',consent:'Consent preferences',history:'Consent history'})[view] }
+function viewTitle(view: View) { return ({overview:'Overview',profile:'Merchant profile',consent:'Consent preferences',history:'Consent history',simulator:'Payment event simulator',events:'Event history',opportunities:'Restocking detection history','event-detail':'Event details'})[view] }

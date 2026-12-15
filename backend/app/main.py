@@ -6,6 +6,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.consents import router as consents_router
+from app.api.events import router as events_router
 from app.api.merchants import router as merchants_router
 from app.core.config import get_settings
 from app.core.database import engine
@@ -29,6 +30,7 @@ app.add_middleware(
 )
 app.include_router(merchants_router)
 app.include_router(consents_router)
+app.include_router(events_router)
 
 
 @app.get("/health", tags=["health"])

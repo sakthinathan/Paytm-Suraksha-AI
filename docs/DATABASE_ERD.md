@@ -35,3 +35,13 @@ Payment events, risk events, invoices/items, insurance products, premium rules, 
 ## Access strategy and portability
 
 All present merchant/consent reads and writes are server-authorised from a verified JWT and merchant lookup. Do not let the frontend submit owner IDs. Supabase deployments should enable RLS as defense in depth for direct client access. IDs use portable SQLAlchemy `Uuid` (PostgreSQL UUID; SQLite text/character representation). JSON audit details use PostgreSQL JSON/SQLite-compatible JSON. The SQLite upgrade and backfill were tested; a live PostgreSQL migration could not be run without a configured PostgreSQL/Supabase database.
+
+## Task 003 implemented tables (migration 0003)
+
+`payment_events`: UUID key, merchant FK, typed synthetic event, positive amount check, INR currency, optional category/reference/description, UTC event time, server-fixed `SIMULATOR` source, idempotency key, canonical fingerprint and created time. Unique `(merchant_id, idempotency_key)` and merchant/time/type indexes.
+
+`event_rule_versions`: UUID key, unique version, JSON configuration, active flag and creation time; partial unique index allows one active version.
+
+`risk_events`: UUID key, merchant and payment-event FKs, decision, eligible flag, reason JSON, suppression reason, rule version, immutable JSON configuration snapshot, evaluated/created times. Unique `(payment_event_id, rule_version)` makes evaluation retry safe; partial unique index allows one `POTENTIAL_RESTOCKING` per origin event across versions.
+
+`event_suppressions`: UUID key, merchant and payment-event FKs, reason code, rule version and creation time. Events and decisions are retained after consent revocation as synthetic audit history; future processing is blocked. Demo thresholds are configuration examples only, not underwriting requirements.

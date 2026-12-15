@@ -62,3 +62,22 @@ Registration (`signUp`), login (`signInWithPassword`), session persistence/refre
 ## Other endpoints
 
 `GET /health` is public and checks database connectivity. Payment events, invoice processing, offers, eligibility, pricing and policy endpoints are not implemented in Task 002.
+
+## Task 003 — simulated payment events
+
+All routes require the same authenticated bearer token. Merchant ownership is taken only from the authenticated identity. Both `payment_event_processing` and `restocking_detection` consents must be active before creating or evaluating an event. A blocked request returns 403 with `decision: CONSENT_REQUIRED`, `eligible: false`, reason codes, and required consent types. No event or opportunity is created by a blocked attempt; the attempt is audit logged. Previously stored synthetic events/results/audits remain historical records after revocation; processing stops until re-consent.
+
+### `POST /api/v1/events/simulate`
+
+Requires `Idempotency-Key` header (8–128 chars). Body accepts `event_type` (`supplier_payment`, `customer_payment`, `refund`, `cash_withdrawal`, `utility_payment`, `other`), positive amount up to 2 decimal places, `currency: INR`, optional `category` (`inventory_restock`, `inventory_purchase`, `other`), optional merchant reference/description, and timezone-aware `event_time`. Source is set by server to `SIMULATOR`, and merchant ID is never accepted from caller. Returns 201; identical retry returns 200; key reuse with different data returns 409.
+
+### Event and evaluation endpoints
+
+- `GET /api/v1/events?limit=50`: caller's events, max 100.
+- `GET /api/v1/events/{event_id}`: event and latest saved evaluation.
+- `POST /api/v1/events/{event_id}/evaluate`: checks consent and stores/reuses the result for active rule version.
+- `GET /api/v1/risk-events?limit=50`: caller's saved evaluations.
+- `GET /api/v1/risk-events/{risk_event_id}`: one caller-owned evaluation.
+- `GET /api/v1/events/summary`: event/evaluation totals and consent-blocked attempt count.
+
+Evaluation response includes `decision`, `eligible`, `reason_codes`, `suppression_reason`, `rule_version`, saved `rule_configuration`, and UTC `evaluated_at`. Decisions are `POTENTIAL_RESTOCKING`, `NOT_ELIGIBLE`, `SUPPRESSED`, and `CONSENT_REQUIRED` (the latter is a blocked API response, not a saved opportunity). A potential result is only an experimental demo signal; this phase does not calculate premiums or issue insurance offers/policies. Default configurable demo limits: ₹5,000 minimum, two potential results per rolling 24 hours, 30-minute interval and one potential per source event. These are not insurer-approved underwriting or regulatory requirements.

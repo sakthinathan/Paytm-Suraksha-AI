@@ -43,3 +43,39 @@ Each consent category has an independent current state. A grant is an explicit a
 ## Deployment notes
 
 Configure TLS, Supabase Auth email/password settings, exact frontend origins, backend secrets and a managed PostgreSQL `DATABASE_URL`. The migration uses SQLAlchemy UUIDs, foreign keys, JSON audit details, indexes and a partial unique index for active consent. SQLite migrations and tests are verified locally; no PostgreSQL/Supabase credentials were available for a live connection test.
+
+## Task 003 — simulated event and detection flow
+
+Synthetic `SIMULATOR` payment events are scoped to the authenticated merchant. The event API serializes merchant writes while checking both `payment_event_processing` and `restocking_detection` consent, then appends safe audit details. Consent revocation is serialized against processing: later requests fail before event creation or evaluation. Previously stored synthetic events, saved risk decisions, suppressions and audit rows are retained as historical demo/audit data; they are not re-evaluated or used for future processing after revocation. Re-consent permits future processing.
+
+```mermaid
+sequenceDiagram
+  participant M as Merchant
+  participant UI as React simulator
+  participant API as FastAPI
+  participant C as Consent service
+  participant DB as Database
+  M->>UI: Submit synthetic event
+  UI->>API: POST /events/simulate + Idempotency-Key
+  API->>DB: Lock merchant row / transaction
+  API->>C: Check both required active consents
+  alt consent missing or revoked
+    C-->>API: Missing consent types
+    API->>DB: Append event.processing_blocked audit
+    API-->>UI: 403 CONSENT_REQUIRED
+  else both active
+    API->>DB: Insert SIMULATOR event + event.simulated audit
+    API-->>UI: 201 event_id
+    M->>UI: Evaluate event
+    UI->>API: POST /events/{id}/evaluate
+    API->>DB: Lock merchant, check consent and load active rule snapshot
+    API->>API: Deterministic rules; duplicate/frequency controls
+    API->>DB: Persist immutable risk result + evaluation audit
+    opt suppressed
+      API->>DB: Persist event_suppressions + event.suppressed audit
+    end
+    API-->>UI: Decision, reasons, rule version
+  end
+```
+
+Limits and thresholds are illustrative, configurable demo rules, not insurer-approved underwriting or regulatory requirements. No live Paytm, UPI, bank, insurer, premium, offer or policy integration exists.

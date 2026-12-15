@@ -40,3 +40,11 @@ Migration `0002_identity_consent` adds merchant columns without deleting the Pha
 - Consent-required business rule: `ConsentRequiredError`; map it to 403 in any future processor endpoint.
 
 Do not return signing keys, tokens, database URLs, or raw exception details to the browser.
+
+## Task 003 simulated event processing
+
+`POST /events/simulate` validates INR, positive decimal amounts, event enum and timezone-aware timestamp. Ownership comes only from the JWT subject's merchant profile. A caller-provided `Idempotency-Key` is unique per merchant; exact retries return the original event, while changed payload under the same key returns 409. Event creation is separate from evaluation. Both operations call the existing `assert_active_consent` for payment-event and restocking purposes; a denied attempt records `event.processing_blocked` without creating a payment event or opportunity.
+
+`services/events/rules.py` is pure deterministic logic; `service.py` coordinates DB reads/writes. Active `event_rule_versions.configuration` is loaded for each evaluation and copied into immutable `risk_events.rule_configuration`, so later configuration changes do not rewrite old results. Default `demo-v1`: supplier_payment only; INR 5000 minimum; inventory_restock or inventory_purchase category; at most 2 POTENTIAL decisions in a rolling 24 hours; minimum 1800 seconds between surfaced opportunities; one POTENTIAL per origin payment event. Exact duplicate fingerprints and subsequent evaluations are suppressed. Frequency counts use server evaluation timestamps. These values are experimental demo settings, not underwriting or regulatory rules.
+
+Merchant row locking serializes create/evaluate with consent grant/revoke and frequency calculations (SQLite `BEGIN IMMEDIATE`; PostgreSQL `SELECT FOR UPDATE`). Unique event idempotency and `(payment_event_id, rule_version)` evaluation constraints provide database-level idempotency. A partial unique constraint limits a source event to one POTENTIAL across rule versions. Suppression and all decisions have audit rows. Revocation blocks future processing while retaining existing synthetic events, decisions and audit history.

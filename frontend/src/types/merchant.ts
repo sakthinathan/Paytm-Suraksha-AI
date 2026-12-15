@@ -35,3 +35,35 @@ export type CurrentConsent = {
   status: 'not_granted' | 'granted' | 'revoked'
   current_record: ConsentRecord | null
 }
+
+export type EventType = 'supplier_payment' | 'customer_payment' | 'refund' | 'cash_withdrawal' | 'utility_payment' | 'other'
+export type PaymentCategory = 'inventory_restock' | 'inventory_purchase' | 'other'
+export type PaymentEvent = {
+  event_id: string
+  merchant_id: string
+  event_type: EventType
+  amount: string
+  currency: 'INR'
+  category: PaymentCategory | null
+  merchant_reference: string | null
+  event_time: string
+  source: 'SIMULATOR'
+  description: string | null
+  created_at: string
+  latest_evaluation?: RiskEvent | null
+}
+export type RiskDecision = 'POTENTIAL_RESTOCKING' | 'NOT_ELIGIBLE' | 'SUPPRESSED' | 'CONSENT_REQUIRED'
+export type RiskEvent = {
+  risk_event_id: string
+  merchant_id: string
+  payment_event_id: string
+  decision: RiskDecision
+  eligible: boolean
+  reason_codes: string[]
+  suppression_reason: string | null
+  rule_version: string
+  rule_configuration: Record<string, unknown>
+  evaluated_at: string
+  created_at: string
+}
+export type EventSummary = { total_events: number; potential_opportunities: number; not_eligible: number; suppressed: number; consent_blocked_attempts: number }
