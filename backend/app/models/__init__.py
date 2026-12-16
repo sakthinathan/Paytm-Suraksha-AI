@@ -5,6 +5,9 @@ from app.models.insurance import (
     InsuranceProductVersion,
     QuoteDecision,
     QuotePreview,
+    SimulatedPolicy,
+    SimulatedPolicyEvent,
+    SimulationConfirmation,
 )
 from app.models.invoices import Invoice, InvoiceExtraction, InvoiceItem
 from app.models.merchant import Merchant
@@ -25,6 +28,9 @@ __all__ = [
     "QuoteDecision",
     "QuotePreview",
     "RiskEvent",
+    "SimulatedPolicy",
+    "SimulatedPolicyEvent",
+    "SimulationConfirmation",
 ]
 
 from app.models.events import EventRuleVersion, EventSuppression, PaymentEvent, RiskEvent

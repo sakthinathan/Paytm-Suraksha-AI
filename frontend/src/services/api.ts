@@ -1,4 +1,4 @@
-import type { ConsentRecord, ConsentType, CurrentConsent, EligibilityDecision, EligibilityRequest, EventSummary, EventType, InsuranceProduct, Invoice, InvoiceData, InvoiceExtraction, Merchant, MerchantCreate, MerchantUpdate, PaymentCategory, PaymentEvent, QuotePreview, RestockingSignal, RiskEvent } from '../types/merchant'
+import type { ConsentRecord, ConsentType, CurrentConsent, EligibilityDecision, EligibilityRequest, EventSummary, EventType, InsuranceProduct, Invoice, InvoiceData, InvoiceExtraction, Merchant, MerchantCreate, MerchantUpdate, PaymentCategory, PaymentEvent, QuotePreview, RestockingSignal, RiskEvent, SimulatedPolicy, SimulatedPolicyEventList, SimulatedPolicyHistory } from '../types/merchant'
 
 const baseUrl = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000'
 
@@ -44,6 +44,11 @@ export const getInsuranceQuotes = (token: string) => request<QuotePreview[]>('/a
 export const getInsuranceQuote = (token: string, quoteId: string) => request<QuotePreview>(`/api/v1/insurance/quotes/${quoteId}`, token)
 export const saveInsuranceQuote = (token: string, quoteId: string) => request<QuotePreview>(`/api/v1/insurance/quotes/${quoteId}/save`, token, { method: 'POST' })
 export const dismissInsuranceQuote = (token: string, quoteId: string) => request<QuotePreview>(`/api/v1/insurance/quotes/${quoteId}/dismiss`, token, { method: 'POST', body: JSON.stringify({}) })
+export const getSimulatedPolicies = (token: string) => request<SimulatedPolicyHistory>('/api/v1/simulations/policies', token)
+export const getSimulatedPolicy = (token: string, policyId: string) => request<SimulatedPolicy>(`/api/v1/simulations/policies/${policyId}`, token)
+export const createSimulatedPolicy = (token: string, quoteId: string, idempotencyKey: string) => request<SimulatedPolicy>('/api/v1/simulations/policies', token, { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey }, body: JSON.stringify({ quote_id: quoteId, explicit_confirmation: true, disclaimer_version: 'simulation-disclaimer-v1' }) })
+export const cancelSimulatedPolicy = (token: string, policyId: string, reason: string) => request<SimulatedPolicy>(`/api/v1/simulations/policies/${policyId}/cancel`, token, { method: 'POST', body: JSON.stringify({ reason }) })
+export const getSimulatedPolicyEvents = (token: string, policyId: string) => request<SimulatedPolicyEventList>(`/api/v1/simulations/policies/${policyId}/events`, token)
 
 export function uploadInvoice(token: string, file: File, onProgress: (progress: number) => void = () => {}) {
   return new Promise<{ invoice: Invoice; duplicate: boolean }>((resolve, reject) => {

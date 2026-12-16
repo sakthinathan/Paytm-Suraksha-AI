@@ -61,7 +61,7 @@ Registration (`signUp`), login (`signInWithPassword`), session persistence/refre
 
 ## Other endpoints
 
-`GET /health` is public and checks database connectivity. Payment-event and invoice endpoints are documented below. Task 005 adds illustrative catalogue, eligibility and quote preview endpoints; real offers and policy endpoints are not implemented.
+`GET /health` is public and checks database connectivity. Payment-event and invoice endpoints are documented below. Task 005 adds illustrative catalogue, eligibility and quote preview endpoints; Task 006 adds mock-only simulated policy history endpoints. Real offers, policy issuance and payment endpoints are not implemented.
 
 ## Task 003 — simulated payment events
 
@@ -141,3 +141,15 @@ Only confirmed invoices are evaluated. Rules check active merchant/product/effec
 - `POST /api/v1/insurance/quotes/{quote_id}/dismiss`: mark an active preview `DISMISSED`; dismissed previews cannot be reactivated.
 
 Snapshots keep product terms/version, confirmed invoice/extraction version, optional risk-event ID, eligibility/reasons, premium breakdown, rule/calculation versions, status and timestamps. The illustrative preview expires after seven days. Pricing is deterministic Decimal math with configured basis-point rates, category adjustments, round-half-up to paise, minimum/maximum and only explicitly configured taxes; the seeded products configure no taxes. Rates are not real insurance rates or a binding offer. No coverage activates and no money is collected.
+
+## Task 006 simulated policy lifecycle
+
+All routes below require an authenticated merchant and the existing active `invoice_processing` and `insurance_offer_notifications` consents. Event-linked quotes also require `payment_event_processing` and `restocking_detection`. Ownership is resolved from the authenticated identity; no merchant ID is accepted from clients. Responses include `simulation: true`, `is_real_policy: false`, and `coverage_is_active: false`; individual records include a simulated `policy_status`.
+
+- `POST /api/v1/simulations/policies`: requires `Idempotency-Key` (8–128 characters) and body `{ "quote_id": "...", "explicit_confirmation": true, "disclaimer_version": "simulation-disclaimer-v1" }`. Only a saved, eligible, unexpired, integrity-checked merchant quote is accepted. Duplicate identical requests return their existing simulated record; conflicting key reuse or another simulation for the quote returns 409.
+- `GET /api/v1/simulations/policies?limit=50`: returns an envelope with simulation-only flags and merchant policy history; limit 1–100. Each record includes lifecycle events and the immutable quote/product snapshots.
+- `GET /api/v1/simulations/policies/{policy_id}`: read an owned simulated record and its event trail.
+- `GET /api/v1/simulations/policies/{policy_id}/events`: read an owned simulated record's append-only event history.
+- `POST /api/v1/simulations/policies/{policy_id}/cancel`: body `{ "reason": "..." }` (3–240 characters); requires a confirmation in the frontend and transitions only a currently simulated active record.
+
+Successful state sequence: `SIMULATION_REQUESTED → SIMULATED_POLICY_CREATED → SIMULATED_POLICY_ACTIVE`. An adapter error records `SIMULATION_FAILED`; the 30-day simulation interval may transition an active record to `SIMULATED_POLICY_EXPIRED`; an eligible active record may transition to `SIMULATED_POLICY_CANCELLED`. Invalid state changes, expired/dismissed/unsaved/ineligible quotes and conflicting idempotency return 409. Cross-merchant quote or policy access returns 404. All statuses are simulated data; none means actual insurance, policy issuance or active coverage. The mock adapter is local and deterministic. No payment, checkout, premium collection or real `/policies/issue` route exists.

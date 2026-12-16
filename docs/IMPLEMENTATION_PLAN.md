@@ -5,14 +5,14 @@
 3. **Phase 3 — simulated event engine:** synthetic UPI events only, deterministic risk rules and frequency limits, dashboard event history.
 4. **Phase 4 — invoice workflow:** private upload storage, OCR/LLM adapter behind interface, validated extraction schema, merchant review/confirmation.
 5. **Phase 5 — illustrative catalogue and quote preview (Task 005 complete):** versioned demo stock/transit products, deterministic eligibility and Decimal indicative premium, saved/dismissed previews, frontend, audit and migration 0005. No real insurer, sale, checkout or policy issuance.
-6. **Phase 6 — simulated checkout and policy:** mock insurer adapter, idempotent state transitions, DEMO/SIMULATED policy history.
+6. **Phase 6 — simulated policy lifecycle (Task 006 complete):** local mock-only adapter, explicit disclaimer confirmation, idempotent state transitions, append-only DEMO/SIMULATED policy history and cancellation. No checkout, payment collection, real issuance or coverage.
 7. **Phase 7 — analytics and hardening:** admin aggregates, API/component/contract tests, accessibility, rate limits, observability, RLS review and demo rehearsal.
 
 Each phase should ship independently with tests and updated API/data docs. Do not proceed to real payments, premium collection, or policy issuance under this prototype scope.
 
 ## Task 002 completed scope
 
-Supabase Auth client and FastAPI JWT verification; merchant identity/profile APIs; consent grant, current view, history, revoke and re-consent; audit log; local-only development identity; SQLite migration/backfill; backend and frontend tests. Payment events and insurance offers remain future phases.
+Supabase Auth client and FastAPI JWT verification; merchant identity/profile APIs; consent grant, current view, history, revoke and re-consent; audit log; local-only development identity; SQLite migration/backfill; backend and frontend tests. Payment-event and insurance workflows were added in later tasks.
 
 ## Task 003 completed scope
 
@@ -29,3 +29,7 @@ Storage/provider controls: `INVOICE_STORAGE_PROVIDER=local|supabase`; local only
 Completed scope: `0005_demo_insurance_catalogue` seeds two database-managed DEMO / ILLUSTRATIVE products with versioned terms, eligibility rules and premium configuration. API routes provide catalogue/detail, consent-gated restocking signal list, eligibility evaluation, quote preview, quote history/detail, save and dismiss. Decisions and quote previews snapshot the product terms, confirmed invoice/extraction version, rule version and calculation breakdown. Frontend provides catalogue/detail, confirmed-invoice selection, eligibility outcomes, quote breakdown and history.
 
 Eligibility uses deterministic code only: active merchant, current product version, confirmed invoice, required confirmed fields, INR currency, supported purchase category, invoice age, configured sum-insured bounds and, for transit, a qualifying consented restocking signal. `NEEDS_REVIEW` is not eligible and no premium is calculated. Indicative pricing uses Decimal amounts, configured basis-point rates/adjustments, paise rounding, premium floor/cap and only explicitly configured taxes. The seeded products have no tax lines. All demo values are fictional and non-binding; no insurer approval, actual pricing, policy, checkout or payment is represented. Live PostgreSQL connectivity was not available; migration 0005 was validated on SQLite and PostgreSQL offline SQL generation.
+
+## Task 006 — simulated policy lifecycle
+
+Completed scope: authenticated, merchant-scoped mock continuation for eligible, saved and unexpired quotes; active invoice/insurance consent and conditional event consent gates; explicit confirmation with a recorded disclaimer version; mock-only deterministic reference; immutable quote/product snapshots; migration 0006 confirmation, policy and append-only event tables; status filtering, history, details, event timeline and cancellation in the frontend. State transitions are deterministic and responses always mark `simulation=true`, `is_real_policy=false`, and `coverage_is_active=false`. A simulated record expires after 30 days and transitions lazily on a later read. There is no real insurer connection, payment, checkout, policy issuance or coverage. Migration 0006 upgraded a fresh SQLite database to head and PostgreSQL offline SQL generation succeeded; live PostgreSQL is not configured in this workspace.

@@ -19,6 +19,13 @@ erDiagram
   RISK_EVENTS o|--o{ QUOTE_DECISIONS : optional_signal
   QUOTE_DECISIONS ||--o{ QUOTE_PREVIEWS : snapshots
   MERCHANTS ||--o{ QUOTE_PREVIEWS : owns
+  MERCHANTS ||--o{ SIMULATION_CONFIRMATIONS : confirms
+  QUOTE_PREVIEWS ||--o| SIMULATION_CONFIRMATIONS : accepted_for_demo
+  SIMULATION_CONFIRMATIONS ||--o| SIMULATED_POLICIES : records
+  MERCHANTS ||--o{ SIMULATED_POLICIES : owns
+  QUOTE_PREVIEWS ||--o| SIMULATED_POLICIES : simulates
+  SIMULATED_POLICIES ||--o{ SIMULATED_POLICY_EVENTS : records
+  MERCHANTS ||--o{ SIMULATED_POLICY_EVENTS : audits
 ```
 
 ## Implemented tables
@@ -72,3 +79,11 @@ All present merchant/consent reads and writes are server-authorised from a verif
 `invoice_items`: UUID, invoice and extraction FKs, line number, original extracted item values, optional `merchant_values` JSON for correction deltas and `merchant_confirmed`. A composite FK ensures an item cannot reference an extraction from a different invoice; unique `(extraction_id,line_number)` and confidence/line checks apply. All invoice data is reached through a merchant-owned invoice.
 
 Migration 0004 follows `0003_simulated_events`; no prior migration is modified. Storage object removal is available through the abstraction, but there is no client delete endpoint in this phase. Consent revocation blocks access/processing while historical records and objects remain retained.
+
+## Task 006 implemented tables (migration 0006)
+
+`simulation_confirmations`: immutable merchant and quote references, selected product version, explicit `CONTINUE_SIMULATION` action, disclaimer version, idempotency key and request fingerprint, demo-only check, and confirmation timestamp. One confirmation per quote and per merchant/idempotency key.
+
+`simulated_policies`: one record per quote, merchant-scoped idempotency, unique `SIM-` reference, copied product/quote snapshots, confirmation and disclaimer references, deterministic simulated status, confirmation/start/expiry timestamps, optional cancellation reason, and strict database checks that `is_real_policy=false` and `coverage_is_active=false`.
+
+`simulated_policy_events`: append-only lifecycle event rows with policy and merchant FKs, status transition type, safe event details, demo-only check and creation time. Indexes support merchant history/status and policy event order. No real insurer, payment, checkout or policy issuance data is stored.

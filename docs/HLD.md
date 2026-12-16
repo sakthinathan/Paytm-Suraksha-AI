@@ -2,7 +2,7 @@
 
 ## Purpose and scope
 
-Paytm Suraksha AI is a hackathon prototype for a merchant-authorised, moment-of-need stock/transit protection journey. It is not an official Paytm product, a live insurance distribution platform, or a real insurer integration. Phase 1 supplied the Vite/React shell and FastAPI/persistence foundation. Task 002 adds Supabase identity, merchant-scoped authorization, consent and audit history. Task 005 adds an illustrative database catalogue and non-binding quote previews; real insurance offers remain out of scope.
+Paytm Suraksha AI is a hackathon prototype for a merchant-authorised, moment-of-need stock/transit protection journey. It is not an official Paytm product, a live insurance distribution platform, or a real insurer integration. Phase 1 supplied the Vite/React shell and FastAPI/persistence foundation. Task 002 adds Supabase identity, merchant-scoped authorization, consent and audit history. Tasks 005–006 add an illustrative database catalogue, non-binding quote previews and a mock-only simulated policy lifecycle; real insurance offers remain out of scope.
 
 ## System context
 
@@ -25,7 +25,7 @@ The browser uses Supabase Auth for email/password registration, login, refresh a
 - `api.consents` and `services.consent_service`: grant, current state, history, revocation, re-consent and enforcement helper.
 - `models.consent.AuditLog`: append-only action records for consent grant/revoke.
 
-Task 004 added the private invoice workflow. Task 005 adds a database-managed illustrative insurance catalogue, deterministic eligibility and indicative quote previews. Real offers, policy issuance and analytics remain out of scope.
+Task 004 added the private invoice workflow. Task 005 adds a database-managed illustrative insurance catalogue, deterministic eligibility and indicative quote previews. Task 006 adds an isolated local mock adapter and simulated policy history. Real offers, policy issuance, coverage and analytics remain out of scope.
 
 ## Consent lifecycle
 
@@ -79,6 +79,12 @@ sequenceDiagram
 ```
 
 Limits and thresholds are illustrative, configurable demo rules, not insurer-approved underwriting or regulatory requirements. No live Paytm, UPI, bank, insurer, premium, offer or policy integration exists.
+
+## Task 006 — mock-only simulated policy lifecycle
+
+Only a merchant-owned saved, eligible and unexpired quote can enter simulation. The API rechecks invoice and insurance-notification consent and checks event consents when the saved quote used an event. The user confirms an explicit versioned disclaimer; the confirmation, quote/product snapshots, simulated reference and append-only lifecycle events are persisted in migration `0006_simulated_policy_lifecycle`.
+
+`LocalMockInsurerAdapter` implements a provider-independent interface and performs deterministic local validation and reference creation. It has no network client, insurer credentials or payment capability. A successful demonstration follows `SIMULATION_REQUESTED → SIMULATED_POLICY_CREATED → SIMULATED_POLICY_ACTIVE`; the simulated record may later transition to `SIMULATED_POLICY_EXPIRED` or `SIMULATED_POLICY_CANCELLED`. Adapter failures are recorded as `SIMULATION_FAILED`. These labels describe demo data only; `is_real_policy=false` and `coverage_is_active=false` are enforced by schema constraints and returned by the API. The illustrative record expires after 30 days and is lazily transitioned to the expired state on read. It never represents insurance or proof of coverage.
 
 ## Task 004 — private invoice extraction and review
 
