@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     Numeric,
     String,
     UniqueConstraint,
@@ -174,4 +175,126 @@ class QuotePreview(Base):
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+
+class SimulationConfirmation(Base):
+    __tablename__ = "simulation_confirmations"
+    __table_args__ = (
+        UniqueConstraint("merchant_id", "idempotency_key", name="uq_sim_confirm_idempotency"),
+        UniqueConstraint("quote_id", name="uq_sim_confirm_quote"),
+        CheckConstraint("demo_only = true", name="ck_sim_confirmation_demo_only"),
+        Index("ix_sim_confirmations_merchant_created", "merchant_id", "confirmed_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    merchant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("merchants.id", ondelete="CASCADE"), nullable=False
+    )
+    quote_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("quote_previews.id", ondelete="RESTRICT"), nullable=False
+    )
+    product_version_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("insurance_product_versions.id"), nullable=False
+    )
+    confirmation_action: Mapped[str] = mapped_column(String(48), nullable=False)
+    disclaimer_version: Mapped[str] = mapped_column(String(40), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    request_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    demo_only: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    confirmed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class SimulatedPolicy(Base):
+    __tablename__ = "simulated_policies"
+    __table_args__ = (
+        UniqueConstraint("quote_id", name="uq_sim_policy_quote"),
+        UniqueConstraint("merchant_id", "idempotency_key", name="uq_sim_policy_idempotency"),
+        UniqueConstraint("simulated_reference_number", name="uq_sim_policy_reference"),
+        CheckConstraint(
+            "policy_status IN ('SIMULATION_REQUESTED', 'SIMULATED_POLICY_CREATED', "
+            "'SIMULATED_POLICY_ACTIVE', 'SIMULATED_POLICY_EXPIRED', "
+            "'SIMULATED_POLICY_CANCELLED', 'SIMULATION_FAILED')",
+            name="ck_simulated_policy_status",
+        ),
+        CheckConstraint("is_real_policy = false", name="ck_sim_policy_not_real"),
+        CheckConstraint("coverage_is_active = false", name="ck_sim_policy_no_coverage"),
+        Index("ix_sim_policies_merchant_created", "merchant_id", "created_at"),
+        Index("ix_sim_policies_merchant_status", "merchant_id", "policy_status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    merchant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("merchants.id", ondelete="CASCADE"), nullable=False
+    )
+    quote_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("quote_previews.id", ondelete="RESTRICT"), nullable=False
+    )
+    confirmation_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("simulation_confirmations.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    product_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("insurance_products.id"), nullable=False
+    )
+    product_version_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("insurance_product_versions.id"), nullable=False
+    )
+    product_snapshot: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    quote_snapshot: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    simulated_reference_number: Mapped[str] = mapped_column(String(48), nullable=False)
+    policy_status: Mapped[str] = mapped_column(String(40), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    request_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    disclaimer_version: Mapped[str] = mapped_column(String(40), nullable=False)
+    is_real_policy: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    coverage_is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    confirmed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    simulated_starts_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    simulated_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    cancellation_reason: Mapped[str | None] = mapped_column(String(240), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+
+class SimulatedPolicyEvent(Base):
+    __tablename__ = "simulated_policy_events"
+    __table_args__ = (
+        Index("ix_sim_policy_events_policy_created", "policy_id", "created_at"),
+        UniqueConstraint("policy_id", "sequence_number", name="uq_sim_policy_event_sequence"),
+        CheckConstraint("sequence_number > 0", name="ck_sim_policy_event_sequence_positive"),
+        CheckConstraint(
+            "event_type IN ('SIMULATION_REQUESTED', 'SIMULATED_POLICY_CREATED', "
+            "'SIMULATED_POLICY_ACTIVE', 'SIMULATED_POLICY_EXPIRED', "
+            "'SIMULATED_POLICY_CANCELLED', 'SIMULATION_FAILED')",
+            name="ck_sim_policy_event_type",
+        ),
+        CheckConstraint("demo_only = true", name="ck_sim_policy_event_demo_only"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    policy_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("simulated_policies.id", ondelete="CASCADE"), nullable=False
+    )
+    merchant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("merchants.id", ondelete="CASCADE"), nullable=False
+    )
+    sequence_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    event_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    details: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    demo_only: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )

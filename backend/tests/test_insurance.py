@@ -22,6 +22,9 @@ from app.models import (
     PaymentEvent,
     QuotePreview,
     RiskEvent,
+    SimulatedPolicy,
+    SimulatedPolicyEvent,
+    SimulationConfirmation,
 )
 from app.schemas.invoices import InvoiceDocumentData, InvoiceHeader, InvoiceLineItem
 from app.services.eligibility.pricing import calculate_indicative_premium
@@ -654,3 +657,351 @@ def test_premium_uses_decimal_half_up_minimum_maximum_and_invalid_checks():
             category="inventory_restock",
             configuration={**config, "base_rate_bps": "1.5"},
         )
+
+
+def _saved_quote_for_simulation(client, user_id, invoice_id, key="simulation-quote-001"):
+    headers = {**auth_headers(user_id), "Idempotency-Key": key}
+    preview = client.post(
+        "/api/v1/insurance/quotes/preview",
+        headers=headers,
+        json=request_payload(invoice_id),
+    )
+    assert preview.status_code == 201, preview.text
+    quote_id = preview.json()["quote_id"]
+    saved = client.post(f"/api/v1/insurance/quotes/{quote_id}/save", headers=auth_headers(user_id))
+    assert saved.status_code == 200 and saved.json()["status"] == "SAVED"
+    return quote_id
+
+
+def _create_simulation(client, user_id, quote_id, key="simulation-create-001", **overrides):
+    return client.post(
+        "/api/v1/simulations/policies",
+        headers={**auth_headers(user_id), "Idempotency-Key": key},
+        json={
+            "quote_id": quote_id,
+            "explicit_confirmation": True,
+            "disclaimer_version": "simulation-disclaimer-v1",
+            **overrides,
+        },
+    )
+
+
+def test_simulation_requires_auth_explicit_confirmation_and_a_saved_eligible_quote(insurance_api):
+    client, factory = insurance_api
+    assert client.get("/api/v1/simulations/policies").status_code == 401
+    user_id = uuid.uuid4()
+    merchant_id = create_merchant(client, user_id)
+    grant_quote_consents(client, user_id)
+    invoice_id = seed_invoice(factory, merchant_id)
+    preview = client.post(
+        "/api/v1/insurance/quotes/preview",
+        headers={**auth_headers(user_id), "Idempotency-Key": "simulation-unsaved-quote"},
+        json=request_payload(invoice_id),
+    )
+    assert preview.status_code == 201
+    quote_id = preview.json()["quote_id"]
+    unsaved = _create_simulation(client, user_id, quote_id, "simulation-unsaved-001")
+    assert unsaved.status_code == 409 and "Save" in unsaved.json()["detail"]["message"]
+    assert unsaved.json()["detail"]["simulation"] is True
+    assert unsaved.json()["detail"]["is_real_policy"] is False
+    assert unsaved.json()["detail"]["coverage_is_active"] is False
+    no_confirmation = _create_simulation(
+        client, user_id, quote_id, "simulation-confirm-no", explicit_confirmation=False
+    )
+    assert no_confirmation.status_code == 409
+    wrong_disclaimer = _create_simulation(
+        client, user_id, quote_id, "simulation-disclaimer-no", disclaimer_version="v0"
+    )
+    assert wrong_disclaimer.status_code == 409
+    db = factory()
+    assert (
+        db.scalar(select(SimulatedPolicy).where(SimulatedPolicy.merchant_id == merchant_id)) is None
+    )
+    db.close()
+
+
+def test_saved_quote_creates_only_a_simulated_record_with_snapshots_and_audit(insurance_api):
+    client, factory = insurance_api
+    user_id = uuid.uuid4()
+    merchant_id = create_merchant(client, user_id)
+    grant_quote_consents(client, user_id)
+    invoice_id = seed_invoice(factory, merchant_id)
+    quote_id = _saved_quote_for_simulation(client, user_id, invoice_id)
+    created = _create_simulation(client, user_id, quote_id)
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["simulation"] is True
+    assert body["is_real_policy"] is False
+    assert body["coverage_is_active"] is False
+    assert body["policy_status"] == "SIMULATED_POLICY_ACTIVE"
+    assert body["simulated_reference_number"].startswith("SIM-")
+    assert body["disclaimer_version"] == "simulation-disclaimer-v1"
+    assert body["product_snapshot"]["version"] == "1.0"
+    assert body["quote_snapshot"]["premium"]["final_indicative_premium"] == "100.00"
+    assert [event["event_type"] for event in body["events"]] == [
+        "SIMULATION_REQUESTED",
+        "SIMULATED_POLICY_CREATED",
+        "SIMULATED_POLICY_ACTIVE",
+    ]
+    db = factory()
+    assert db.scalar(
+        select(SimulationConfirmation).where(SimulationConfirmation.quote_id == uuid.UUID(quote_id))
+    )
+    record = db.scalar(
+        select(SimulatedPolicy).where(SimulatedPolicy.id == uuid.UUID(body["policy_id"]))
+    )
+    assert record and not record.is_real_policy and not record.coverage_is_active
+    actions = db.scalars(select(AuditLog.action).where(AuditLog.merchant_id == merchant_id)).all()
+    assert "simulation.confirmed" in actions
+    assert "simulation.policy_created" in actions
+    assert "simulation.policy_status_changed" in actions
+    db.close()
+
+
+def test_simulation_idempotency_conflicts_ownership_and_history(insurance_api):
+    client, factory = insurance_api
+    user_id = uuid.uuid4()
+    other_id = uuid.uuid4()
+    merchant_id = create_merchant(client, user_id, "9876543211")
+    other_merchant_id = create_merchant(client, other_id, "9876543212")
+    grant_quote_consents(client, user_id)
+    grant_quote_consents(client, other_id)
+    quote_id = _saved_quote_for_simulation(client, user_id, seed_invoice(factory, merchant_id))
+    created = _create_simulation(client, user_id, quote_id)
+    assert created.status_code == 201
+    policy_id = created.json()["policy_id"]
+    repeat = _create_simulation(client, user_id, quote_id)
+    assert repeat.status_code == 201 and repeat.json()["policy_id"] == policy_id
+    conflict = _create_simulation(client, user_id, quote_id, explicit_confirmation=False)
+    assert conflict.status_code == 409
+    foreign = client.get(
+        f"/api/v1/simulations/policies/{policy_id}", headers=auth_headers(other_id)
+    )
+    assert foreign.status_code == 404
+    foreign_quote = _create_simulation(client, other_id, quote_id, "foreign-quote-simulation")
+    assert foreign_quote.status_code == 404
+    history = client.get("/api/v1/simulations/policies", headers=auth_headers(user_id))
+    assert history.status_code == 200 and len(history.json()["policies"]) == 1
+    assert history.json()["policies"][0]["simulation"] is True
+    empty_history = client.get(
+        "/api/v1/simulations/policies", headers=auth_headers(other_id)
+    ).json()
+    assert empty_history["policies"] == []
+    assert empty_history["simulation"] is True
+    assert empty_history["is_real_policy"] is False and empty_history["coverage_is_active"] is False
+    db = factory()
+    assert db.scalar(
+        select(AuditLog).where(
+            AuditLog.merchant_id == other_merchant_id,
+            AuditLog.action == "simulation.access_denied",
+        )
+    )
+    db.close()
+
+
+def test_simulation_requires_active_consents_and_revocation_blocks_policy_access(insurance_api):
+    client, factory = insurance_api
+    user_id = uuid.uuid4()
+    merchant_id = create_merchant(client, user_id)
+    grant_quote_consents(client, user_id)
+    quote_id = _saved_quote_for_simulation(client, user_id, seed_invoice(factory, merchant_id))
+    consent_rows = client.get("/api/v1/consents/me", headers=auth_headers(user_id)).json()
+    consent_id = next(
+        item["current_record"]["id"]
+        for item in consent_rows
+        if item["consent_type"] == "invoice_processing"
+    )
+    revoked = client.post(f"/api/v1/consents/{consent_id}/revoke", headers=auth_headers(user_id))
+    assert revoked.status_code == 200
+    blocked = _create_simulation(client, user_id, quote_id)
+    assert blocked.status_code == 403
+    assert "invoice_processing" in blocked.json()["detail"]["required_consents"]
+    db = factory()
+    assert (
+        db.scalar(select(SimulatedPolicy.id).where(SimulatedPolicy.merchant_id == merchant_id))
+        is None
+    )
+    assert db.scalar(select(AuditLog).where(AuditLog.action == "simulation.consent_blocked"))
+    db.close()
+
+
+def test_simulated_policy_cancellation_is_explicit_and_audited(insurance_api):
+    client, factory = insurance_api
+    user_id = uuid.uuid4()
+    merchant_id = create_merchant(client, user_id)
+    grant_quote_consents(client, user_id)
+    quote_id = _saved_quote_for_simulation(client, user_id, seed_invoice(factory, merchant_id))
+    created = _create_simulation(client, user_id, quote_id)
+    policy_id = created.json()["policy_id"]
+    events = client.get(
+        f"/api/v1/simulations/policies/{policy_id}/events", headers=auth_headers(user_id)
+    )
+    assert events.status_code == 200
+    assert events.json()["simulation"] is True and events.json()["coverage_is_active"] is False
+    cancelled = client.post(
+        f"/api/v1/simulations/policies/{policy_id}/cancel",
+        headers=auth_headers(user_id),
+        json={"reason": "Demo complete"},
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json()["policy_status"] == "SIMULATED_POLICY_CANCELLED"
+    assert cancelled.json()["cancellation_reason"] == "Demo complete"
+    assert cancelled.json()["coverage_is_active"] is False
+    again = client.post(
+        f"/api/v1/simulations/policies/{policy_id}/cancel",
+        headers=auth_headers(user_id),
+        json={"reason": "Repeated cancellation"},
+    )
+    assert again.status_code == 409
+    db = factory()
+    stored_events = db.scalars(
+        select(SimulatedPolicyEvent).where(SimulatedPolicyEvent.policy_id == uuid.UUID(policy_id))
+    ).all()
+    assert [event.event_type for event in stored_events][-1] == "SIMULATED_POLICY_CANCELLED"
+    assert db.scalar(
+        select(AuditLog).where(
+            AuditLog.merchant_id == merchant_id, AuditLog.action == "simulation.policy_cancelled"
+        )
+    )
+    db.close()
+
+
+def test_dismissed_and_expired_quotes_cannot_be_simulated(insurance_api):
+    client, factory = insurance_api
+    user_id = uuid.uuid4()
+    merchant_id = create_merchant(client, user_id)
+    grant_quote_consents(client, user_id)
+    dismissed_quote_id = _saved_quote_for_simulation(
+        client, user_id, seed_invoice(factory, merchant_id), "simulation-dismissed-quote"
+    )
+    dismissed = client.post(
+        f"/api/v1/insurance/quotes/{dismissed_quote_id}/dismiss",
+        headers=auth_headers(user_id),
+        json={},
+    )
+    assert dismissed.status_code == 200
+    denied = _create_simulation(client, user_id, dismissed_quote_id, "simulation-dismissed-001")
+    assert denied.status_code == 409
+    second_quote_id = _saved_quote_for_simulation(
+        client, user_id, seed_invoice(factory, merchant_id), "simulation-expired-quote"
+    )
+    db = factory()
+    quote = db.get(QuotePreview, uuid.UUID(second_quote_id))
+    quote.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    db.commit()
+    db.close()
+    expired = _create_simulation(client, user_id, second_quote_id, "simulation-expired-001")
+    assert expired.status_code == 409 and "expired" in expired.json()["detail"]["message"].lower()
+
+
+def test_mock_adapter_failure_is_recorded_without_external_actions(insurance_api, monkeypatch):
+    from app.services.simulations import service as simulation_service
+
+    client, factory = insurance_api
+    user_id = uuid.uuid4()
+    merchant_id = create_merchant(client, user_id)
+    grant_quote_consents(client, user_id)
+    quote_id = _saved_quote_for_simulation(client, user_id, seed_invoice(factory, merchant_id))
+
+    def fail_adapter(**kwargs):
+        raise RuntimeError("local mock unavailable")
+
+    monkeypatch.setattr(simulation_service._adapter, "create_simulated_policy", fail_adapter)
+    response = _create_simulation(client, user_id, quote_id)
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["policy_status"] == "SIMULATION_FAILED"
+    assert body["simulation"] is True and body["is_real_policy"] is False
+    assert body["coverage_is_active"] is False
+    assert body["events"][-1]["event_type"] == "SIMULATION_FAILED"
+    db = factory()
+    assert db.scalar(
+        select(AuditLog).where(
+            AuditLog.merchant_id == merchant_id, AuditLog.action == "simulation.failed"
+        )
+    )
+    db.close()
+
+
+def test_policy_read_requires_event_consent_for_event_linked_quote(insurance_api):
+    client, factory = insurance_api
+    user_id = uuid.uuid4()
+    merchant_id = create_merchant(client, user_id)
+    grant_quote_consents(client, user_id)
+    invoice_id = seed_invoice(factory, merchant_id)
+    event_id, risk_id = uuid.uuid4(), uuid.uuid4()
+    db = factory()
+    db.add(
+        PaymentEvent(
+            id=event_id,
+            merchant_id=merchant_id,
+            event_type="supplier_payment",
+            amount=Decimal("12000.00"),
+            currency="INR",
+            category="inventory_restock",
+            merchant_reference="demo-order-policy",
+            event_time=datetime.now(UTC),
+            source="SIMULATOR",
+            description=None,
+            idempotency_key="event-policy-task006-01",
+            event_fingerprint=uuid.uuid4().hex,
+        )
+    )
+    db.add(
+        RiskEvent(
+            id=risk_id,
+            merchant_id=merchant_id,
+            payment_event_id=event_id,
+            decision="POTENTIAL_RESTOCKING",
+            eligible=True,
+            reason_codes=["DEMO_RULE_MATCH"],
+            suppression_reason=None,
+            rule_version="demo-v1",
+            rule_configuration={"demo": True},
+            evaluated_at=datetime.now(UTC),
+        )
+    )
+    db.commit()
+    db.close()
+    payload = request_payload(invoice_id, TRANSIT_PRODUCT_ID, "10000.00", risk_id)
+    preview = client.post(
+        "/api/v1/insurance/quotes/preview",
+        headers={**auth_headers(user_id), "Idempotency-Key": "task006-event-quote"},
+        json=payload,
+    )
+    assert preview.status_code == 403
+    grant(client, user_id, "payment_event_processing")
+    grant(client, user_id, "restocking_detection")
+    preview = client.post(
+        "/api/v1/insurance/quotes/preview",
+        headers={**auth_headers(user_id), "Idempotency-Key": "task006-event-quote-ok"},
+        json=payload,
+    )
+    assert preview.status_code == 201
+    quote_id = preview.json()["quote_id"]
+    assert (
+        client.post(
+            f"/api/v1/insurance/quotes/{quote_id}/save", headers=auth_headers(user_id)
+        ).status_code
+        == 200
+    )
+    created = _create_simulation(client, user_id, quote_id, "task006-event-simulation")
+    assert created.status_code == 201, created.text
+    consent_rows = client.get("/api/v1/consents/me", headers=auth_headers(user_id)).json()
+    restock_consent_id = next(
+        item["current_record"]["id"]
+        for item in consent_rows
+        if item["consent_type"] == "restocking_detection"
+    )
+    assert (
+        client.post(
+            f"/api/v1/consents/{restock_consent_id}/revoke", headers=auth_headers(user_id)
+        ).status_code
+        == 200
+    )
+    blocked = client.get(
+        f"/api/v1/simulations/policies/{created.json()['policy_id']}",
+        headers=auth_headers(user_id),
+    )
+    assert blocked.status_code == 403
+    assert "restocking_detection" in blocked.json()["detail"]["required_consents"]
