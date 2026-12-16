@@ -61,7 +61,7 @@ Registration (`signUp`), login (`signInWithPassword`), session persistence/refre
 
 ## Other endpoints
 
-`GET /health` is public and checks database connectivity. Payment-event and invoice endpoints are documented below. Offers, eligibility, pricing and policy endpoints are not implemented.
+`GET /health` is public and checks database connectivity. Payment-event and invoice endpoints are documented below. Task 005 adds illustrative catalogue, eligibility and quote preview endpoints; real offers and policy endpoints are not implemented.
 
 ## Task 003 — simulated payment events
 
@@ -104,3 +104,40 @@ All invoice APIs require an authenticated bearer token and derive merchant scope
 Statuses: `UPLOADED`, `PROCESSING`, `REVIEW_REQUIRED`, `CONFIRMED`, `FAILED`, `REJECTED`. Provider extraction values stay in `raw_structured_output`; merchant edits stay in `reviewed_output`/`merchant_values`; confirmed values are separately marked. Reconciliation never silently adjusts extracted numbers.
 
 Processing is idempotent by invoice state: repeating a normal process request after it reaches REVIEW_REQUIRED returns the existing extraction. To explicitly reprocess a REVIEW_REQUIRED invoice, call `POST /process?reprocess=true` with a new `Idempotency-Key` (8–128 characters); repeating the same key returns the existing result. Reprocessing preserves earlier extraction versions, which are available in `extraction_history` and the invoice detail response.
+
+## Task 005 — illustrative insurance catalogue and quote preview
+
+All routes below require a verified bearer token and derive merchant scope from the authenticated identity. Product data is available only inside the authenticated app. Invoice-based eligibility, quote creation and quote snapshot reads require active `invoice_processing` and `insurance_offer_notifications` consents. Any request that reads a restocking event additionally requires `payment_event_processing` and `restocking_detection`. Missing/revoked consent returns 403 and is audited. Cross-merchant invoices, events and quotes return 404 and are audited. Product terms and amounts/rates are DEMO / ILLUSTRATIVE; no endpoint sells insurance, accepts payment, starts checkout or issues a policy.
+
+### Catalogue and restocking signals
+
+- `GET /api/v1/insurance/products`: active, in-date product version list from the seeded database catalogue. Authenticated; catalogue access is audited.
+- `GET /api/v1/insurance/products/{product_id}`: catalogue detail, including coverage, covered demo risks, exclusions, limits, deductible, effective dates and configured demo assumptions.
+- `GET /api/v1/insurance/signals`: up to 50 merchant-owned potential restocking signals from qualifying simulated supplier payments. Requires both event consents.
+
+Seeded products are Merchant Stock Protection and Goods-in-Transit Protection, both explicitly marked illustrative. Stock's sample limits are ₹1,000–₹500,000 with a ₹1,000 deductible; transit's are ₹5,000–₹250,000 with a ₹1,500 deductible. Transit requires a qualifying restocking signal. These details are fictional sample content, not insurer-approved wording or availability.
+
+### Eligibility evaluation
+
+`POST /api/v1/insurance/eligibility/evaluate` requires an `Idempotency-Key` header (8–128 characters) plus invoice and insurance consents. Include event consents when `risk_event_id` is supplied.
+
+```json
+{
+  "product_id": "<catalogue product UUID>",
+  "invoice_id": "<merchant-owned invoice UUID>",
+  "sum_insured": "10000.00",
+  "risk_event_id": null
+}
+```
+
+Only confirmed invoices are evaluated. Rules check active merchant/product/effective version, required invoice values, supported INR currency and category, invoice age, positive invoice total, configured sum-insured bounds and invoice-total ceiling. Goods-in-transit requires a qualifying merchant-owned potential restocking signal. Missing required values are never defaulted. Responses contain a `status` (`ELIGIBLE`, `NOT_ELIGIBLE`, `NEEDS_REVIEW`), structured reason codes/messages, product/invoice version, rule/calculation version, requested amount, and a premium breakdown only when eligible. `NEEDS_REVIEW` is not eligible and has no premium. Repeated key with same inputs returns the saved result; changed inputs return 409.
+
+### Quote previews
+
+- `POST /api/v1/insurance/quotes/preview`: same JSON body and consent requirements as eligibility, with required `Idempotency-Key`. Creates a saved snapshot with 201. Repeated identical key/inputs returns the same preview; changed inputs returns 409. Ineligible and `NEEDS_REVIEW` previews retain reasons but have no premium.
+- `GET /api/v1/insurance/quotes?limit=50`: merchant quote history; limit 1–100; requires invoice/insurance consents because snapshots include confirmed invoice facts.
+- `GET /api/v1/insurance/quotes/{quote_id}`: one merchant-owned snapshot under the same consent gate.
+- `POST /api/v1/insurance/quotes/{quote_id}/save`: mark an active preview `SAVED`.
+- `POST /api/v1/insurance/quotes/{quote_id}/dismiss`: mark an active preview `DISMISSED`; dismissed previews cannot be reactivated.
+
+Snapshots keep product terms/version, confirmed invoice/extraction version, optional risk-event ID, eligibility/reasons, premium breakdown, rule/calculation versions, status and timestamps. The illustrative preview expires after seven days. Pricing is deterministic Decimal math with configured basis-point rates, category adjustments, round-half-up to paise, minimum/maximum and only explicitly configured taxes; the seeded products configure no taxes. Rates are not real insurance rates or a binding offer. No coverage activates and no money is collected.

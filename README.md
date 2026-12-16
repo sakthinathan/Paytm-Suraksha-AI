@@ -2,9 +2,11 @@
 
 **Hackathon prototype. Not an official Paytm product.** This prototype uses demo merchant data. It does not connect to payment rails, collect premiums, or issue real policies.
 
-## Task 004 scope
+## Current demo scope (Tasks 001–005)
 
-The prototype includes authenticated merchant profiles and consent management, simulated payment events and deterministic restocking signals, and private invoice upload with schema-guided extraction and merchant review. Invoice processing requires explicit `invoice_processing` consent. Local mock mode works without AI credentials and is clearly labeled `MOCK_PROVIDER`; it returns a blank review template and does not read document contents. Real multimodal extraction is opt-in through a configured provider, API key and model.
+The prototype includes authenticated merchant profiles and consent management, simulated payment events and deterministic restocking signals, private invoice upload with schema-guided extraction and merchant review, and a versioned demo insurance catalogue with deterministic eligibility and indicative premium previews. Invoice-based eligibility requires explicit `invoice_processing` and `insurance_offer_notifications` consent. Event data is read only when both event consents are active. Local mock extraction works without AI credentials and is clearly labeled `MOCK_PROVIDER`; it returns a blank review template and does not read document contents. Real multimodal extraction is opt-in through a configured provider, API key and model.
+
+Every insurance product term, exclusion, limit and rate is DEMO / ILLUSTRATIVE. Quote previews are non-binding and do not create coverage. No insurer partnership or product approval is claimed. The app cannot issue policies, collect premiums, start checkout or accept payments.
 
 Read the [HLD](docs/HLD.md), [LLD](docs/LLD.md), [database ERD](docs/DATABASE_ERD.md), [API specification](docs/API_SPEC.md), and [implementation plan](docs/IMPLEMENTATION_PLAN.md).
 
@@ -61,7 +63,7 @@ npm test
 npm run build
 ```
 
-The tests cover protected APIs, merchant ownership, consent gates, event rules, invoice file validation, storage access, mock/provider behavior, reconciliation, review lifecycle and frontend flows. Migration 0003 adds events; migration 0004 adds invoices, versioned extractions and extracted/merchant-reviewed line items.
+The tests cover protected APIs, merchant ownership, consent gates, event rules, invoice upload/review, deterministic insurance eligibility and premium, quote snapshots/idempotency/lifecycle, and frontend flows. Migration 0003 adds events; migration 0004 adds invoices and extraction history; migration 0005 seeds versioned illustrative products and stores decisions/quote previews.
 
 ## Security and known limits
 
@@ -75,4 +77,4 @@ The tests cover protected APIs, merchant ownership, consent gates, event rules, 
 - Invoice revocation blocks future processing, content reads, downloads and review actions. Stored private files and extraction history are retained; access resumes only after re-consent.
 - Default extraction mode is an explicit blank-template mock. Extraction confidence is a model signal, not certainty; AI output is untrusted until merchant confirmation.
 - Local file storage is restricted to development and tests. Production must use a private Supabase Storage bucket; production ingress should also enforce a 10 MB request-body limit.
-- No custom password storage, real payment processing, premium calculations, insurance offers or policy issuance are implemented.
+- No custom password storage, real payment processing, insurer-approved products, real underwriting/pricing, binding offers, checkout or policy issuance are implemented. Indicative premium math is demo logic only.
