@@ -198,6 +198,20 @@ def test_auth_consent_gates_and_cross_merchant_invoice_access(invoice_api) -> No
     db.close()
 
 
+def test_upload_rejects_invalid_content_length_before_parsing(invoice_api) -> None:
+    client, _, _ = invoice_api
+    user_id = uuid.uuid4()
+    merchant(client, user_id, "19")
+    invoice_consent(client, user_id)
+    response = client.post(
+        "/api/v1/invoices/upload",
+        headers={**headers(user_id), "Content-Length": "invalid"},
+        files={"file": ("invoice.pdf", pdf_bytes(), "application/pdf")},
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Invalid Content-Length"
+
+
 def test_upload_signatures_limits_names_and_duplicates(invoice_api) -> None:
     client, _, settings = invoice_api
     user_id = uuid.uuid4()

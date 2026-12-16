@@ -1,6 +1,7 @@
 import logging
 import uuid
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any
 
 import jwt
@@ -12,6 +13,11 @@ from app.core.config import Settings, get_settings
 
 logger = logging.getLogger(__name__)
 bearer_scheme = HTTPBearer(auto_error=False)
+
+
+@lru_cache(maxsize=8)
+def _jwks_client(url: str) -> jwt.PyJWKClient:
+    return jwt.PyJWKClient(url, timeout=5, cache_jwk_set=True, lifespan=300)
 
 
 @dataclass(frozen=True)
@@ -33,7 +39,7 @@ def _decode_supabase_token(token: str, settings: Settings) -> dict[str, Any]:
         )
     if not settings.supabase_url:
         raise InvalidTokenError("Supabase URL is not configured")
-    jwks_client = jwt.PyJWKClient(f"{issuer}/.well-known/jwks.json", timeout=5)
+    jwks_client = _jwks_client(f"{issuer}/.well-known/jwks.json")
     signing_key = jwks_client.get_signing_key_from_jwt(token)
     return jwt.decode(
         token,

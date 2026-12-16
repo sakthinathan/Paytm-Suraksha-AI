@@ -125,14 +125,17 @@ async def upload_invoice(
     _require_consent(db, user, merchant, blocked_id, "upload")
     settings = get_settings()
     content_length = request.headers.get("content-length")
-    if content_length:
-        try:
-            if int(content_length) > settings.invoice_max_file_size_bytes + 512_000:
-                raise HTTPException(
-                    status_code=413, detail="Invoice upload exceeds the configured size limit"
-                )
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail="Invalid Content-Length") from exc
+    if content_length is None:
+        raise HTTPException(
+            status_code=411, detail="Content-Length is required for invoice uploads"
+        )
+    try:
+        if int(content_length) > settings.invoice_max_file_size_bytes + 512_000:
+            raise HTTPException(
+                status_code=413, detail="Invoice upload exceeds the configured size limit"
+            )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid Content-Length") from exc
     if "multipart/form-data" not in request.headers.get("content-type", "").lower():
         raise HTTPException(status_code=415, detail="Invoice upload must use multipart/form-data")
     form = await request.form(

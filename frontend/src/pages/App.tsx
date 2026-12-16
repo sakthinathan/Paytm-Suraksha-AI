@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Bell, Clock3, CreditCard, LogOut, ShieldCheck, Store, UserRound } from 'lucide-react'
+import { Bell, Clock3, CreditCard, LogOut, Menu, ShieldCheck, Store, UserRound, X } from 'lucide-react'
 import { AuthScreen } from '../components/AuthScreen'
 import { ConsentHistory } from '../components/ConsentHistory'
 import { ConsentPreferences } from '../components/ConsentPreferences'
@@ -25,6 +25,7 @@ export default function App() {
   const [selectedEvent, setSelectedEvent] = useState<PaymentEvent | null>(null)
   const [selectedRisk, setSelectedRisk] = useState<RiskEvent | null>(null)
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -57,6 +58,7 @@ export default function App() {
 
   useEffect(() => { if (session && merchant && (view === 'consent' || view === 'overview')) void refreshConsents().catch(reason => setError(reason.message)) }, [session, merchant, view, refreshConsents])
   useEffect(() => { if (session && merchant && view === 'history') void getConsentHistory(session.accessToken).then(setHistory).catch(reason => setError(reason.message)) }, [session, merchant, view])
+  useEffect(() => setMobileMenuOpen(false), [view])
 
   async function saveProfile(payload: MerchantCreate | MerchantUpdate) {
     if (!session) return
@@ -91,7 +93,7 @@ export default function App() {
   if (!session) return <AuthScreen supabaseAvailable={Boolean(supabase)} devAuthEnabled={import.meta.env.VITE_DEV_AUTH_ENABLED === 'true'} onLogin={login} onRegister={register} onDevLogin={createLocalSession} onAuthenticated={setSession}/>
   if (profileMissing) return <main className="welcome-shell"><section className="profile-onboard-card"><Brand/><div className="profile-onboard-intro"><span className="eyebrow">MERCHANT PROFILE</span><h1>Tell us about<br/><em>your business.</em></h1><p>Your profile is linked to your authenticated account. Fields are used to personalize the demo experience.</p></div><MerchantProfileForm onSave={saveProfile}/><DemoNote local={session.isLocal}/></section></main>
 
-  return <div className="app-shell"><aside className="sidebar"><Brand/><div className="sidebar-label">YOUR ACCOUNT</div>
+  return <div className="app-shell"><button className={`mobile-nav-backdrop ${mobileMenuOpen ? 'open' : ''}`} aria-label="Dismiss navigation backdrop" onClick={() => setMobileMenuOpen(false)}/><aside className={`sidebar ${mobileMenuOpen ? 'mobile-open' : ''}`}><div className="sidebar-mobile-head"><Brand/><button className="icon-button mobile-close" aria-label="Close navigation" onClick={() => setMobileMenuOpen(false)}><X size={22}/></button></div><div className="sidebar-label">YOUR ACCOUNT</div>
     <NavButton active={view === 'overview'} icon={<Store size={18}/>} label="Overview" onClick={() => setView('overview')}/>
     <NavButton active={view === 'profile'} icon={<UserRound size={18}/>} label="Merchant profile" onClick={() => setView('profile')}/>
     <NavButton active={view === 'consent'} icon={<ShieldCheck size={18}/>} label="Consent preferences" onClick={() => setView('consent')}/>
@@ -107,7 +109,7 @@ export default function App() {
     <NavButton active={view === 'insurance'} icon={<ShieldCheck size={18}/>} label="Product catalogue & quotes" onClick={() => setView('insurance')}/>
     <div className="sidebar-bottom"><button className="nav-item" onClick={() => void handleLogout()}><LogOut size={17}/> Sign out</button><div className="profile-mini"><div className="avatar">{merchant?.owner_name.slice(0,1) ?? 'M'}</div><div><b>{merchant?.owner_name}</b><span>{merchant?.business_name}</span></div></div></div>
   </aside>
-  <main className="main-area"><header className="topbar"><div><span className="crumb">Account</span><span className="crumb-slash">/</span><b>{viewTitle(view)}</b></div><div className="topbar-right">{session.isLocal && <span className="demo-pill"><span/> Local development identity</span>}<button className="icon-button" aria-label="Notifications"><Bell size={18}/></button><div className="avatar small">{merchant?.owner_name.slice(0,1) ?? 'M'}</div></div></header>
+  <main className="main-area"><header className="topbar"><div className="topbar-title"><button className="icon-button mobile-menu-toggle" aria-label="Open navigation" aria-expanded={mobileMenuOpen} onClick={() => setMobileMenuOpen(true)}><Menu size={21}/></button><span className="crumb">Account</span><span className="crumb-slash">/</span><b>{viewTitle(view)}</b></div><div className="topbar-right">{session.isLocal && <span className="demo-pill"><span/> Local development identity</span>}<button className="icon-button" aria-label="Notifications"><Bell size={18}/></button><div className="avatar small">{merchant?.owner_name.slice(0,1) ?? 'M'}</div></div></header>
     <section className="dashboard-content account-content">{error && <p className="error-message page-error" role="alert">{error}</p>}
       {view === 'overview' && <><div className="greeting-row"><div><p className="date-label">MERCHANT ACCOUNT</p><h1>Welcome, {merchant?.owner_name.split(' ')[0]}</h1><p className="subtitle">Your account and permissions are managed here.</p></div><button className="outline-button" onClick={() => setView('consent')}>Review consents</button></div>
         <div className="account-hero"><div><span className="hero-tag"><ShieldCheck size={14}/> YOUR PRIVACY, YOUR CHOICE</span><h2>Stay in control of<br/><em>your data.</em></h2><p>Each use of your information has a separate permission. Grant only what you want, and revoke it any time.</p><button className="hero-button" onClick={() => setView('consent')}>Manage consent preferences <span>→</span></button></div><div className="account-hero-icon"><ShieldCheck size={58}/></div></div>

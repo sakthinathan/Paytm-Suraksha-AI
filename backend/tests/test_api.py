@@ -94,6 +94,30 @@ def test_health_remains_available(api) -> None:
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok", "database": "connected"}
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+    assert response.headers["x-request-id"]
+    assert client.get("/health/live").json() == {"status": "ok"}
+    assert client.get("/health/ready").status_code == 200
+
+
+def test_production_settings_reject_unsafe_defaults() -> None:
+    with pytest.raises(ValueError, match="PostgreSQL"):
+        Settings(
+            app_env="production",
+            supabase_url="https://example.supabase.co",
+            invoice_storage_provider="supabase",
+            supabase_service_role_key="test-only",
+        )
+    with pytest.raises(ValueError, match="explicit HTTPS"):
+        Settings(
+            app_env="production",
+            database_url="postgresql://user:pass@localhost/db",
+            supabase_url="https://example.supabase.co",
+            cors_origins="http://localhost:5173",
+            invoice_storage_provider="supabase",
+            supabase_service_role_key="test-only",
+        )
 
 
 def test_local_development_auth_cannot_be_enabled_outside_development() -> None:
