@@ -430,7 +430,9 @@ def create_simulated_policy(
         simulated_starts_at=starts_at,
         simulated_expires_at=expires_at,
     )
-    db.add_all([confirmation, policy])
+    db.add(confirmation)
+    db.flush()
+    db.add(policy)
     db.flush()
     _add_event(
         db,

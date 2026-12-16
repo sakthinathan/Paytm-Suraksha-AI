@@ -78,7 +78,7 @@ test('auth, navigation, key screens and responsive layouts', async ({ page }, te
     expect(dimensions.documentWidth).toBeLessThanOrEqual(dimensions.viewportWidth)
   }
 
-  await page.getByRole('button', { name: 'Product catalogue & quotes', exact: true }).click()
+  await expect(page.locator('.topbar-title b')).toHaveText('Insurance discovery')
   await expect(page.getByText('No active demo products are available.')).toBeVisible()
   await page.getByRole('tab', { name: 'Quote preview history' }).click()
   await expect(page.getByText('No quote previews saved yet.')).toBeVisible()

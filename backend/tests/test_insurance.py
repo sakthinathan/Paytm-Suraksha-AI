@@ -5,7 +5,7 @@ from decimal import Decimal
 import jwt
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import sessionmaker
 from test_database import create_test_engine, reset_postgres_data
 
@@ -137,17 +137,17 @@ def _seed_catalogue(factory):
             effective_until=None,
             active=True,
         )
-        db.add_all(
-            [
-                product,
-                version,
-                EligibilityRuleVersion(
-                    product_version_id=version_id,
-                    rule_version="elig-test-v1",
-                    configuration=product_config,
-                    active=True,
-                ),
-            ]
+        db.add(product)
+        db.flush()
+        db.add(version)
+        db.flush()
+        db.add(
+            EligibilityRuleVersion(
+                product_version_id=version_id,
+                rule_version="elig-test-v1",
+                configuration=product_config,
+                active=True,
+            )
         )
     db.commit()
     db.close()
@@ -520,6 +520,7 @@ def test_inactive_product_is_rejected_and_saved_quote_survives_new_product_versi
             active=True,
         )
     )
+    db.flush()
     db.add(
         EligibilityRuleVersion(
             product_version_id=new_id,
@@ -1010,3 +1011,13 @@ def test_policy_read_requires_event_consent_for_event_linked_quote(insurance_api
     )
     assert blocked.status_code == 403
     assert "restocking_detection" in blocked.json()["detail"]["required_consents"]
+
+
+def test_test_engine_enforces_foreign_keys(insurance_api):
+    _client, factory = insurance_api
+    db = factory()
+    try:
+        if db.bind is not None and db.bind.dialect.name == "sqlite":
+            assert db.execute(text("PRAGMA foreign_keys")).scalar_one() == 1
+    finally:
+        db.close()
