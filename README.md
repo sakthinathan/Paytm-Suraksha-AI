@@ -68,7 +68,25 @@ npm audit --omit=dev
 
 The tests cover protected APIs, merchant ownership, consent gates, event rules, invoice upload/review, deterministic insurance eligibility and premium, quote snapshots/idempotency, and simulated policy confirmation/lifecycle. Migration 0003 adds events; migration 0004 adds invoices and extraction history; migration 0005 seeds versioned illustrative products and stores decisions/quote previews; migration 0006 adds confirmations and simulated policies; migration 0007 protects append-only audit and decision history from update/delete.
 
-Pull requests run SQLite and PostgreSQL 16 migration/regression suites, Ruff, frontend build, Vitest, Playwright responsive checks and a production dependency audit. PostgreSQL tests require an isolated disposable `TEST_POSTGRES_URL`; CI provisions one. Playwright writes dashboard screenshots at phone/tablet/desktop sizes and uploads them as an Actions artifact. See the [production-readiness audit](docs/PRODUCTION_READINESS.md) for commands, actual local results, CI status and remaining limits. Health endpoints: `/health/live` (process liveness), `/health/ready` (database readiness), and backward-compatible `/health`. Optional bearer-protected metrics are exposed at `/internal/metrics` only when enabled.
+Pull requests run SQLite and PostgreSQL 16 migration/regression suites, Ruff, frontend build, Vitest, Playwright responsive and 8-step demo journey checks, and a production dependency audit. PostgreSQL tests require an isolated disposable `TEST_POSTGRES_URL`; CI provisions one. Playwright writes dashboard and demo-walkthrough screenshots at phone/tablet/desktop sizes and uploads them as an Actions artifact. See the [production-readiness audit](docs/PRODUCTION_READINESS.md) for commands, actual local results, CI status and remaining limits. Health endpoints: `/health/live` (process liveness), `/health/ready` (database readiness), and backward-compatible `/health`. Optional bearer-protected metrics are exposed at `/internal/metrics` only when enabled.
+
+## Synthetic Demo Seeding and Walkthrough
+
+For local development/demo only (`APP_ENV` must not be `production`), seed or inspect reproducible synthetic merchant data (`Demo Kirana Mart [DEMO]`):
+
+```bash
+cd backend
+.venv/bin/python -m app.demo_seed seed
+.venv/bin/python -m app.demo_seed status
+```
+
+Seeding is idempotent and creates a synthetic merchant, 4 active consents, 1 `SIMULATOR` payment event (`INR 25,000`), 1 `POTENTIAL_RESTOCKING` signal, and 1 confirmed synthetic invoice (`demo-restock-invoice.pdf`). To reset a disposable local SQLite demo database without bypassing append-only triggers (`0007_append_only_history`):
+
+```bash
+rm -f backend/suraksha.db && cd backend && .venv/bin/alembic upgrade head && .venv/bin/python -m app.demo_seed seed
+```
+
+The **Overview** screen displays the **8-step merchant demo walkthrough** (`DEMO / SIMULATED / NON-BINDING`), guiding through: (1) login & consents, (2) simulated payment event, (3) restocking detection, (4) invoice upload & confirmation, (5) demo product discovery, (6) deterministic quote preview, (7) explicit disclaimer confirmation, and (8) simulated policy lifecycle & cancellation.
 
 ## Security and known limits
 

@@ -3,6 +3,7 @@ import { Bell, Clock3, CreditCard, LogOut, Menu, ShieldCheck, Store, UserRound, 
 import { AuthScreen } from '../components/AuthScreen'
 import { ConsentHistory } from '../components/ConsentHistory'
 import { ConsentPreferences } from '../components/ConsentPreferences'
+import { DemoWalkthrough } from '../components/DemoWalkthrough'
 import { MerchantProfileForm } from '../components/MerchantProfileForm'
 import { EventDetails, EventHistory, PaymentEventSimulator, RestockingHistory } from '../components/EventTools'
 import { InvoiceDetail, InvoiceHistory, InvoiceUploader } from '../components/InvoiceTools'
@@ -115,6 +116,7 @@ export default function App() {
         <div className="account-hero"><div><span className="hero-tag"><ShieldCheck size={14}/> YOUR PRIVACY, YOUR CHOICE</span><h2>Stay in control of<br/><em>your data.</em></h2><p>Each use of your information has a separate permission. Grant only what you want, and revoke it any time.</p><button className="hero-button" onClick={() => setView('consent')}>Manage consent preferences <span>→</span></button></div><div className="account-hero-icon"><ShieldCheck size={58}/></div></div>
         <div className="section-heading"><div><h2>Account overview</h2><p>Identity and privacy status</p></div><span className="updated-label"><span/> SECURE PROFILE</span></div>
         <div className="overview-grid"><article className="overview-card"><span className="overview-icon"><UserRound size={18}/></span><small>MERCHANT</small><b>{merchant?.business_name}</b><p>{merchant?.owner_name} · {merchant?.business_type}</p><button className="text-button grant-button" onClick={() => setView('profile')}>View profile →</button></article><article className="overview-card"><span className="overview-icon"><ShieldCheck size={18}/></span><small>CONSENT STATUS</small><b>{consents.filter(item => item.status === 'granted').length} of 4 permissions granted</b><p>Each purpose is controlled separately.</p><button className="text-button grant-button" onClick={() => setView('consent')}>Manage permissions →</button></article></div>
+        <DemoWalkthrough token={session.accessToken} consents={consents} onNavigate={setView}/>
         <div className="privacy-footnote">No live payment data is connected. Future event processing remains blocked until the relevant consent is active.</div></>}
       {view === 'profile' && (
         <PageHeader eyebrow="YOUR DETAILS" title="Merchant profile" subtitle="Your profile is scoped to the signed-in Supabase identity.">

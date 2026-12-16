@@ -34,3 +34,12 @@ Eligibility uses deterministic code only: active merchant, current product versi
 ## Task 006 — simulated policy lifecycle
 
 Completed scope: authenticated, merchant-scoped mock continuation for eligible, saved and unexpired quotes; active invoice/insurance consent and conditional event consent gates; explicit confirmation with a recorded disclaimer version; mock-only deterministic reference; immutable quote/product snapshots; migration 0006 confirmation, policy and append-only event tables; status filtering, history, details, event timeline and cancellation in the frontend. State transitions are deterministic and responses always mark `simulation=true`, `is_real_policy=false`, and `coverage_is_active=false`. A simulated record expires after 30 days and transitions lazily on a later read. There is no real insurer connection, payment, checkout, policy issuance or coverage. Migration 0006 upgraded a fresh SQLite database to head and PostgreSQL offline SQL generation succeeded; live PostgreSQL is not configured in this workspace.
+
+
+## Task 008 — end-to-end merchant demo journey
+
+Completed scope:
+- Idempotent synthetic demo-data seeder (`backend/app/demo_seed.py`, disabled when `APP_ENV=production`) seeding `Demo Kirana Mart [DEMO]`, 4 consents, 1 `SIMULATOR` payment event, 1 `POTENTIAL_RESTOCKING` signal, and 1 confirmed synthetic invoice.
+- Complete 8-stage integration test (`backend/tests/test_demo_journey.py`) verifying consent gates, cross-merchant isolation, idempotency, invoice review/confirmation, deterministic `Decimal` quote snapshots, explicit disclaimer confirmation, simulated policy creation (`is_real_policy=false`, `coverage_is_active=false`), lifecycle history, and cancellation.
+- Frontend 8-step `DemoWalkthrough` component (`frontend/src/components/DemoWalkthrough.tsx`) on the Overview screen with `DEMO / SIMULATED / NON-BINDING` banner, loading/error/progress states, and direct step navigation.
+- Playwright E2E test (`frontend/e2e/demo-journey.spec.ts`) exercising the full 8-step journey at `390×844`, `768×1024`, and `1280×900` with controlled synthetic API mocks and screenshot capture (`task008-demo-{mobile,tablet,desktop}.png`).
