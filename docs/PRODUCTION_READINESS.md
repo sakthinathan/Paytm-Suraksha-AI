@@ -11,6 +11,10 @@ Audit scope: Tasks 001–006 plus the Task 007 closure pass, based on `main` at 
 - Migration `0007_append_only_history` rejects `UPDATE` and `DELETE` on audit logs, restocking suppressions, eligibility decisions, risk decisions, simulation confirmations, and simulated policy lifecycle events. SQLite and PostgreSQL implementations are included. Ordinary app roles must not own these tables or have DDL privileges; a database owner/superuser can still disable triggers.
 - The npm dependency lock is regenerated with npm 10 and direct dependencies are pinned to exact versions, avoiding the previous `npm ci` failure caused by optional package records without versions.
 - CI now provisions PostgreSQL 16, migrates a fresh PostgreSQL database, migrates a fresh SQLite database, runs the backend suite against both, runs frontend build/unit/browser tests/audit, and uploads responsive screenshots as a workflow artifact.
+- The Task 007 GitHub Actions run (`49867896863`) exposed three CI issues:
+  1. **Backend PostgreSQL 16 (`test_insurance.py`, 16 setup errors):** `_seed_catalogue` and `test_inactive_product_is_rejected_and_saved_quote_survives_new_product_version` added `InsuranceProduct`, `InsuranceProductVersion`, and `EligibilityRuleVersion` together without intermediate `db.flush()` (and without ORM `relationship()`s). SQLAlchemy's unit-of-work flushed `EligibilityRuleVersion` before `InsuranceProductVersion`, violating `eligibility_rule_versions_product_version_id_fkey` on PostgreSQL 16. Local SQLite missed this because `PRAGMA foreign_keys` defaults to `OFF`. Fixed by flushing parent rows before child rows in `backend/tests/test_insurance.py` and `backend/app/services/simulations/service.py`, enabling `PRAGMA foreign_keys=ON` in `backend/tests/test_database.py`, and adding `test_test_engine_enforces_foreign_keys`.
+  2. **Frontend Linux build (`npm run build` on `ubuntu-latest`):** `frontend/package-lock.json` generated on macOS omitted Linux x64 optional native bindings (`@rolldown/binding-linux-x64-gnu` and `lightningcss-linux-x64-gnu`). Fixed by pinning both in `optionalDependencies` in `frontend/package.json` and regenerating `frontend/package-lock.json`.
+  3. **Frontend Playwright E2E (`responsive.spec.ts` on `mobile` and `tablet`):** After the navigation loop ended on `Product catalogue & quotes` (closing the mobile/tablet drawer), a redundant click on the hidden sidebar button timed out after 30s. Fixed by removing the redundant click and asserting the active topbar heading directly.
 
 ## Security and operations review
 
@@ -44,15 +48,13 @@ Commands and outcomes from this Task 007 checkout:
 | Command | Result |
 | --- | --- |
 | `cd backend && .venv/bin/ruff check app migrations tests` | Passed: all checks passed. |
-| `cd backend && .venv/bin/ruff format app migrations tests` | Passed: formatting completed. |
-| `cd backend && .venv/bin/alembic upgrade head` | Passed against local SQLite through `0007_append_only_history`. |
-| `cd backend && .venv/bin/pytest -q` | Passed: **62 passed, 1 skipped, 1 warning**. The PostgreSQL-only test skipped because `TEST_POSTGRES_URL` is unset. Warning: Starlette deprecation for `httpx` TestClient. |
-| `cd frontend && npx --cache ../work/npm-cache --yes npm@10.9.9 ci --ignore-scripts --no-audit --no-fund` | Passed: clean npm 10 install, **255 packages**. |
-| `cd frontend && npm run build` | Passed: TypeScript and Vite production build. |
+| `cd backend && DATABASE_URL="sqlite:////tmp/suraksha-fresh-migration-0071.db" .venv/bin/alembic upgrade head` | Passed against fresh local SQLite through `0007_append_only_history`. |
+| `cd backend && .venv/bin/pytest -q` | Passed: **63 passed, 1 skipped, 1 warning** (with SQLite `PRAGMA foreign_keys=ON` enforced). The PostgreSQL-only test skipped because `TEST_POSTGRES_URL` is unset. Warning: Starlette deprecation for `httpx` TestClient. |
+| `cd frontend && npm run build` | Passed: TypeScript and Vite production build (`dist/`). |
 | `cd frontend && npm test -- --reporter=dot` | Passed: **24 tests across 7 files**. |
-| `cd frontend && npm audit --omit=dev --offline` | Passed: **0 production vulnerabilities** in the offline audit cache. |
-| `cd frontend && PLAYWRIGHT_BROWSERS_PATH=../work/playwright-browsers npm run test:e2e` | **Blocked before tests**: all 3 projects failed to launch Chromium due to host sandbox `bootstrap_check_in` permission denial. No browser assertions ran. |
-| PostgreSQL 16 run | **Not run locally**: Docker CLI is present, but its daemon/socket and `psql` are unavailable. CI now runs the complete suite against its disposable PostgreSQL 16 service; status is pending. |
+| `cd frontend && PLAYWRIGHT_BROWSERS_PATH=../work/playwright-browsers npm run test:e2e` | Passed: **3 passed** (`mobile`, `tablet`, `desktop`) and generated `docs/screenshots/task007-{desktop,tablet,mobile}.png`. |
+| `cd frontend && npm audit --omit=dev` | Passed: **0 vulnerabilities**. |
+| PostgreSQL 16 run | **Not run locally**: Docker daemon/socket and `psql` are unavailable locally. Verified via GitHub Actions `Quality gates` workflow (`postgres:16` service). |
 
 ## Remaining production blockers
 

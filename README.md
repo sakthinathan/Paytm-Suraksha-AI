@@ -75,7 +75,7 @@ Pull requests run SQLite and PostgreSQL 16 migration/regression suites, Ruff, fr
 - Local development identities are not authentication and are rejected unless the backend is explicitly in development mode.
 - Existing Phase 1 merchant rows are retained but remain unlinked to Supabase identities until a verified account-linking flow exists.
 - Server-side authorization is implemented; enable Supabase RLS as additional defense if clients later access tables directly.
-- SQLite migrations and tests are verified locally. This workstation's PostgreSQL service is unavailable; Task 007 CI runs PostgreSQL 16 migration and integration checks. Live Supabase project connectivity remains unverified.
+- SQLite migrations and tests (with `PRAGMA foreign_keys=ON` in test engines) are verified locally. This workstation's PostgreSQL service is unavailable; CI runs PostgreSQL 16 migration and integration checks. Live Supabase project connectivity remains unverified.
 - JWT verification supports asymmetric JWKS verification and legacy HS256 verification.
 - Default experimental demo rules: supplier payments categorized as inventory restock/purchase, minimum ₹5,000, at most 2 potential results in a rolling 24 hours, at least 30 minutes apart, and one potential per payment event. These are not insurer-approved underwriting or regulatory requirements.
 - Consent revocation blocks future event creation/evaluation. Previously stored synthetic events, decisions, suppressions and audit records are retained as historical records.
