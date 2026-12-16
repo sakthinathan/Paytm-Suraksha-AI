@@ -11,12 +11,13 @@ from fastapi.testclient import TestClient
 from PIL import Image
 from pydantic import ValidationError
 from pypdf import PdfWriter
-from sqlalchemy import create_engine, select
+from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
+from test_database import create_test_engine, reset_postgres_data
 
 from app.core import auth
 from app.core.config import Settings
-from app.core.database import Base, get_db
+from app.core.database import get_db
 from app.main import app
 from app.models import AuditLog, Invoice, InvoiceExtraction, InvoiceItem
 from app.schemas.invoices import InvoiceDocumentData, InvoiceHeader, InvoiceLineItem
@@ -30,6 +31,9 @@ ISSUER = "https://invoice-test.supabase.co/auth/v1"
 
 @pytest.fixture
 def invoice_api(tmp_path, monkeypatch):
+    from app import main
+
+    main.rate_limiter.reset()
     settings = Settings(
         app_env="test",
         supabase_url=ISSUER.removesuffix("/auth/v1"),
@@ -38,11 +42,9 @@ def invoice_api(tmp_path, monkeypatch):
         invoice_max_file_size_bytes=1024 * 1024,
         invoice_max_pdf_pages=2,
     )
-    engine = create_engine(
-        f"sqlite:///{tmp_path / 'invoice-api.db'}",
-        connect_args={"check_same_thread": False, "timeout": 15},
+    engine = create_test_engine(
+        tmp_path, "invoice-api.db", connect_args={"check_same_thread": False, "timeout": 15}
     )
-    Base.metadata.create_all(engine)
     test_session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
     def override_db():
@@ -60,6 +62,8 @@ def invoice_api(tmp_path, monkeypatch):
     with TestClient(app) as client:
         yield client, test_session, settings
     app.dependency_overrides.clear()
+    main.rate_limiter.reset()
+    reset_postgres_data(engine)
     engine.dispose()
 
 

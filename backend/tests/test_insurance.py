@@ -5,12 +5,13 @@ from decimal import Decimal
 import jwt
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
+from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
+from test_database import create_test_engine, reset_postgres_data
 
 from app.core import auth
 from app.core.config import Settings
-from app.core.database import Base, get_db
+from app.core.database import get_db
 from app.main import app
 from app.models import (
     AuditLog,
@@ -53,6 +54,9 @@ def auth_headers(user_id: uuid.UUID) -> dict[str, str]:
 
 @pytest.fixture
 def insurance_api(tmp_path, monkeypatch):
+    from app import main
+
+    main.rate_limiter.reset()
     settings = Settings(
         app_env="test",
         supabase_url=ISSUER.removesuffix("/auth/v1"),
@@ -60,8 +64,7 @@ def insurance_api(tmp_path, monkeypatch):
         invoice_storage_provider="local",
         invoice_local_storage_dir=str(tmp_path / "private"),
     )
-    engine = create_engine(f"sqlite:///{tmp_path / 'insurance.db'}")
-    Base.metadata.create_all(engine)
+    engine = create_test_engine(tmp_path, "insurance.db")
     factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
     def override_db():
@@ -77,6 +80,8 @@ def insurance_api(tmp_path, monkeypatch):
     with TestClient(app) as client:
         yield client, factory
     app.dependency_overrides.clear()
+    main.rate_limiter.reset()
+    reset_postgres_data(engine)
     engine.dispose()
 
 

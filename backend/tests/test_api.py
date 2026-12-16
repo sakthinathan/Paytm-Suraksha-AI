@@ -6,10 +6,12 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
+from test_database import create_test_engine, reset_postgres_data
 
+from app import main
 from app.core import auth
 from app.core.config import Settings
-from app.core.database import Base, get_db
+from app.core.database import get_db
 from app.main import app
 from app.models import AuditLog, Merchant
 from app.schemas.consent import ConsentType
@@ -37,10 +39,9 @@ def make_token(user_id: uuid.UUID, *, expired: bool = False, secret: str = SECRE
 
 @pytest.fixture
 def api(tmp_path, monkeypatch):
-    engine = create_engine(
-        f"sqlite:///{tmp_path / 'test.db'}", connect_args={"check_same_thread": False}
-    )
-    Base.metadata.create_all(engine)
+    engine = create_test_engine(tmp_path, "test.db")
+    main.rate_limiter.reset()
+    main.request_metrics.reset()
     test_session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
     def override_get_db():
@@ -61,7 +62,9 @@ def api(tmp_path, monkeypatch):
     with TestClient(app) as test_client:
         yield test_client, test_session
     app.dependency_overrides.clear()
+    reset_postgres_data(engine)
     engine.dispose()
+    main.rate_limiter.reset()
 
 
 def auth_headers(user_id: uuid.UUID, **token_options) -> dict[str, str]:
@@ -105,10 +108,80 @@ def test_production_settings_reject_unsafe_defaults() -> None:
     with pytest.raises(ValueError, match="PostgreSQL"):
         Settings(
             app_env="production",
+            database_url="sqlite:///./unsafe-production.db",
             supabase_url="https://example.supabase.co",
             invoice_storage_provider="supabase",
             supabase_service_role_key="test-only",
         )
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"supabase_url": ""}, "HTTPS SUPABASE_URL"),
+        ({"cors_origins": "https://merchant.example/"}, "explicit HTTPS origins"),
+        ({"cors_origins": "https://*"}, "explicit HTTPS origins"),
+        ({"invoice_storage_provider": "local"}, "Local invoice storage"),
+    ],
+)
+def test_production_settings_reject_missing_or_unsafe_values(overrides, message) -> None:
+    settings = {
+        "app_env": "production",
+        "database_url": "postgresql+psycopg://app:secret@db.example.test/suraksha",
+        "supabase_url": "https://project.supabase.co",
+        "cors_origins": "https://merchant.example",
+        "invoice_storage_provider": "supabase",
+        "supabase_service_role_key": "server-only-test-key",
+    }
+    settings.update(overrides)
+    with pytest.raises(ValueError, match=message):
+        Settings(**settings)
+
+
+def test_metrics_require_a_strong_bearer_token_and_rate_limits_are_positive() -> None:
+    with pytest.raises(ValueError, match="at least 32 characters"):
+        Settings(app_env="test", metrics_enabled=True, metrics_bearer_token="short")
+    with pytest.raises(ValueError, match="Rate limits must be positive"):
+        Settings(app_env="test", api_rate_limit_per_minute=0)
+
+
+def test_rate_limit_returns_429_with_retry_after(api, monkeypatch) -> None:
+    client, _ = api
+    monkeypatch.setattr(
+        main,
+        "settings",
+        Settings(app_env="test", api_rate_limit_per_minute=1, auth_rate_limit_per_minute=1),
+    )
+    main.rate_limiter.reset()
+    first = client.get("/api/v1/merchants/me")
+    second = client.get("/api/v1/merchants/me")
+    assert first.status_code == 401
+    assert second.status_code == 429
+    assert int(second.headers["retry-after"]) > 0
+    assert second.headers["x-request-id"]
+
+
+def test_internal_metrics_requires_configuration_and_bearer(api, monkeypatch) -> None:
+    client, _ = api
+    assert client.get("/internal/metrics").status_code == 404
+    secret = "test-metrics-bearer-token-at-least-32-characters"
+    monkeypatch.setattr(
+        main,
+        "settings",
+        Settings(app_env="test", metrics_enabled=True, metrics_bearer_token=secret),
+    )
+    assert client.get("/internal/metrics").status_code == 401
+    response = client.get("/internal/metrics", headers={"Authorization": f"Bearer {secret}"})
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert "suraksha_http_requests_total" in response.text
+
+
+def test_untrusted_request_id_is_replaced_with_uuid(api) -> None:
+    client, _ = api
+    response = client.get("/health", headers={"X-Request-ID": "caller-controlled-sensitive-value"})
+    assert response.status_code == 200
+    assert str(uuid.UUID(response.headers["x-request-id"])) == response.headers["x-request-id"]
     with pytest.raises(ValueError, match="explicit HTTPS"):
         Settings(
             app_env="production",
@@ -118,6 +191,29 @@ def test_production_settings_reject_unsafe_defaults() -> None:
             invoice_storage_provider="supabase",
             supabase_service_role_key="test-only",
         )
+
+
+def test_unhandled_errors_log_type_only_and_keep_request_id(api, caplog) -> None:
+    _client, _ = api
+
+    def raise_test_error():
+        raise RuntimeError("sensitive request payload")
+
+    app.add_api_route(
+        "/__test/unhandled-error", raise_test_error, methods=["GET"], include_in_schema=False
+    )
+    route = app.router.routes[-1]
+    try:
+        with TestClient(app, raise_server_exceptions=False) as safe_client:
+            response = safe_client.get("/__test/unhandled-error")
+    finally:
+        app.router.routes.remove(route)
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Internal server error"}
+    assert response.headers["x-request-id"]
+    app_errors = [record for record in caplog.records if record.name == "app.main"]
+    assert any(getattr(record, "error_type", None) == "RuntimeError" for record in app_errors)
+    assert all("sensitive request payload" not in record.getMessage() for record in app_errors)
 
 
 def test_local_development_auth_cannot_be_enabled_outside_development() -> None:
@@ -322,7 +418,7 @@ def test_consent_endpoints_require_authentication(api) -> None:
 def test_identity_migration_preserves_existing_merchant_rows(tmp_path, monkeypatch) -> None:
     from alembic import command
     from alembic.config import Config
-    from sqlalchemy import create_engine, text
+    from sqlalchemy import text
 
     database_path = tmp_path / "legacy.db"
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{database_path}")
@@ -349,5 +445,31 @@ def test_identity_migration_preserves_existing_merchant_rows(tmp_path, monkeypat
         assert row.owner_name == "Legacy Owner"
         assert row.business_type == "other"
         assert row.auth_user_id is None
+    with migrated_engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO audit_logs "
+                "(id, merchant_id, actor_auth_user_id, action, entity_type, entity_id, details) "
+                "VALUES (:id, :merchant, :actor, 'test', 'test', :entity, '{}')"
+            ),
+            {
+                "id": str(uuid.uuid4()),
+                "merchant": "f5a2e31e-0407-4a45-b829-f9aa94940599",
+                "actor": str(uuid.uuid4()),
+                "entity": str(uuid.uuid4()),
+            },
+        )
+    from sqlalchemy.exc import IntegrityError
+
+    with (
+        pytest.raises(IntegrityError, match="append-only history"),
+        migrated_engine.begin() as connection,
+    ):
+        connection.execute(text("UPDATE audit_logs SET action = 'rewritten'"))
+    with (
+        pytest.raises(IntegrityError, match="append-only history"),
+        migrated_engine.begin() as connection,
+    ):
+        connection.execute(text("DELETE FROM audit_logs"))
     migrated_engine.dispose()
     auth.get_settings.cache_clear()

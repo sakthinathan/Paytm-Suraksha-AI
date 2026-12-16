@@ -41,7 +41,7 @@ To enable real OpenAI multimodal extraction, set `INVOICE_EXTRACTION_PROVIDER=op
 
 ```bash
 cd frontend
-npm install
+npm ci
 cp .env.example .env.local
 npm run dev
 ```
@@ -59,20 +59,23 @@ cd backend
 
 ```bash
 cd frontend
+npm ci
 npm test
 npm run build
+npm run test:e2e
+npm audit --omit=dev
 ```
 
-The tests cover protected APIs, merchant ownership, consent gates, event rules, invoice upload/review, deterministic insurance eligibility and premium, quote snapshots/idempotency, and the simulated policy confirmation/lifecycle. Migration 0003 adds events; migration 0004 adds invoices and extraction history; migration 0005 seeds versioned illustrative products and stores decisions/quote previews; migration 0006 adds confirmations, simulated policies and append-only lifecycle events.
+The tests cover protected APIs, merchant ownership, consent gates, event rules, invoice upload/review, deterministic insurance eligibility and premium, quote snapshots/idempotency, and simulated policy confirmation/lifecycle. Migration 0003 adds events; migration 0004 adds invoices and extraction history; migration 0005 seeds versioned illustrative products and stores decisions/quote previews; migration 0006 adds confirmations and simulated policies; migration 0007 protects append-only audit and decision history from update/delete.
 
-Pull requests run backend Ruff/pytest and Alembic against PostgreSQL 16, plus frontend build, Vitest and production dependency audit. The PostgreSQL-only auth/consent/merchant-isolation test requires `TEST_POSTGRES_URL`; set it to an isolated disposable database. See the [production-readiness and mobile audit](docs/PRODUCTION_READINESS.md) for the exact commands, outcomes and known limits. Health endpoints: `/health/live` (process liveness), `/health/ready` (database readiness), and backward-compatible `/health`.
+Pull requests run SQLite and PostgreSQL 16 migration/regression suites, Ruff, frontend build, Vitest, Playwright responsive checks and a production dependency audit. PostgreSQL tests require an isolated disposable `TEST_POSTGRES_URL`; CI provisions one. Playwright writes dashboard screenshots at phone/tablet/desktop sizes and uploads them as an Actions artifact. See the [production-readiness audit](docs/PRODUCTION_READINESS.md) for commands, actual local results, CI status and remaining limits. Health endpoints: `/health/live` (process liveness), `/health/ready` (database readiness), and backward-compatible `/health`. Optional bearer-protected metrics are exposed at `/internal/metrics` only when enabled.
 
 ## Security and known limits
 
 - Local development identities are not authentication and are rejected unless the backend is explicitly in development mode.
 - Existing Phase 1 merchant rows are retained but remain unlinked to Supabase identities until a verified account-linking flow exists.
 - Server-side authorization is implemented; enable Supabase RLS as additional defense if clients later access tables directly.
-- SQLite migrations and tests are verified. PostgreSQL/Supabase connectivity was not tested because project credentials/database access were not configured in this workspace.
+- SQLite migrations and tests are verified locally. This workstation's PostgreSQL service is unavailable; Task 007 CI runs PostgreSQL 16 migration and integration checks. Live Supabase project connectivity remains unverified.
 - JWT verification supports asymmetric JWKS verification and legacy HS256 verification.
 - Default experimental demo rules: supplier payments categorized as inventory restock/purchase, minimum ₹5,000, at most 2 potential results in a rolling 24 hours, at least 30 minutes apart, and one potential per payment event. These are not insurer-approved underwriting or regulatory requirements.
 - Consent revocation blocks future event creation/evaluation. Previously stored synthetic events, decisions, suppressions and audit records are retained as historical records.
@@ -80,4 +83,4 @@ Pull requests run backend Ruff/pytest and Alembic against PostgreSQL 16, plus fr
 - Default extraction mode is an explicit blank-template mock. Extraction confidence is a model signal, not certainty; AI output is untrusted until merchant confirmation.
 - Local file storage is restricted to development and tests. Production must use a private Supabase Storage bucket; production ingress should also enforce a 10 MB request-body limit.
 - No custom password storage, real payment processing, insurer-approved products, real underwriting/pricing, binding offers, checkout, real policy issuance or actual coverage are implemented. Indicative premium math and the 30-day simulated record lifetime are demo logic only.
-- Production settings require PostgreSQL, explicit HTTPS CORS origins, HTTPS Supabase configuration, and private Supabase invoice storage. Configure these values through a managed secret store; do not deploy the development `.env.example` values. General API/auth rate limiting, operational alerting, backup/restore, and a verified legacy merchant account-linking flow remain production blockers.
+- Production settings require PostgreSQL, explicit HTTPS CORS origins, HTTPS Supabase configuration, and private Supabase invoice storage. Configure these values through a managed secret store; do not deploy the development `.env.example` values. API/auth throttles are process-local; public deployments need shared ingress limits, a non-owner runtime DB role, alerting, backup/restore, retention/deletion, and verified legacy merchant linking.

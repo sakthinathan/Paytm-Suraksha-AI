@@ -1,72 +1,66 @@
-# Production Readiness Audit — Tasks 001–006
+# Production Readiness Audit — Tasks 001–007
 
-Audit branch: `feature/production-readiness-mobile-audit`  
-Scope: production controls and responsive experience before Task 007. This review does not authorize payment collection, insurance issuance, or insurer integrations.
+Audit scope: Tasks 001–006 plus the Task 007 closure pass, based on `main` at `425aa767dc49c75eef65af220574d60263960bf9`. This project remains a demonstration. It does not collect payment or premiums, connect to an insurer, issue insurance, or activate coverage.
 
-## Summary of controls added
+## Task 007 controls
 
-- Production startup now rejects SQLite, non-HTTPS Supabase URLs, wildcard/non-HTTPS CORS origins, local invoice storage, invalid environment/log/storage settings, and invalid extraction limits. Production deployments must explicitly configure PostgreSQL, HTTPS origins, Supabase JWT verification, and private Supabase Storage.
-- JWT JWKS clients are cached per issuer with a five-minute key-set lifetime instead of being recreated on every request.
-- HTTP request logs are JSON and include request ID, method, path, status, duration, and sanitized error type. Query strings, request bodies, authorization headers, and invoice data are excluded. Responses include request IDs and browser security headers; HSTS is enabled in production. Liveness and database readiness endpoints are available at `/health/live` and `/health/ready`; `/health` remains compatible. API documentation routes are disabled in production.
-- Invoice multipart uploads require `Content-Length` and reject bodies beyond the configured file limit plus multipart overhead before parsing/spooling. The ingress proxy must enforce the same or a smaller request-body limit.
-- Mobile/tablet navigation uses an accessible slide-in drawer through 960 px, touch-sized controls, and a single-column narrow layout. Desktop navigation remains fixed at wider widths.
-- GitHub Actions now runs backend lint, PostgreSQL 16 migrations, backend tests, frontend build/tests, and a production dependency audit.
+- Startup validation rejects unsupported environments, unsafe production database/CORS/storage settings, invalid upload/extraction/pool/rate-limit bounds, and weak metrics credentials. Development identity remains limited to explicit development mode. The frontend receives only the Supabase anon key; service-role and model credentials stay server-side.
+- API and profile-creation routes use configurable per-process fixed-window limits and return `429` with `Retry-After`. Defaults are 120 API requests and 12 profile/auth requests per minute. Limits are in-memory and reset on process restart; a public deployment must also apply shared limits at its trusted ingress.
+- HTTP request logs are JSON with a validated UUID request ID, method, route, status, and duration. They omit query strings, request bodies, authorization data, and invoice content. Responses include security headers; production responses add HSTS. Liveness and database readiness are exposed at `/health/live` and `/health/ready` (`/health` remains compatible).
+- Metrics are disabled by default. When enabled, `/internal/metrics` requires a constant-time checked bearer token and returns low-cardinality request/error/latency counters with `Cache-Control: no-store`.
+- Migration `0007_append_only_history` rejects `UPDATE` and `DELETE` on audit logs, restocking suppressions, eligibility decisions, risk decisions, simulation confirmations, and simulated policy lifecycle events. SQLite and PostgreSQL implementations are included. Ordinary app roles must not own these tables or have DDL privileges; a database owner/superuser can still disable triggers.
+- The npm dependency lock is regenerated with npm 10 and direct dependencies are pinned to exact versions, avoiding the previous `npm ci` failure caused by optional package records without versions.
+- CI now provisions PostgreSQL 16, migrates a fresh PostgreSQL database, migrates a fresh SQLite database, runs the backend suite against both, runs frontend build/unit/browser tests/audit, and uploads responsive screenshots as a workflow artifact.
 
-## Audit findings and remaining gaps
+## Security and operations review
 
-| Area | Finding / current control | Status |
+| Area | Current evidence/control | Production gap |
 | --- | --- | --- |
-| Authentication | Supabase JWT signature, issuer, audience, expiry, and UUID subject are validated. Development identity is limited to `APP_ENV=development`. | Controls in place; production Supabase issuer/key rotation not exercised here. |
-| Authorization / isolation | Authenticated user resolves to one merchant; route lookups scope records through that merchant. Cross-merchant tests cover profile, invoice, event, quote, and simulated-policy reads/actions in the existing suite. | Application-level scope verified; add PostgreSQL RLS before any client-side database access. |
-| Consent | Writes and sensitive processing routes gate on the relevant consent. Retained history/list metadata remains available after revocation where documented; content reads and processing remain gated. Blocked processing attempts are audited. | In place for current flows; review any future route against its purpose-specific consent. |
-| Transactions / constraints | SQLAlchemy transactions and row locks protect merchant-scoped state transitions; migrations add uniqueness/FK/index controls for idempotency and related records. | Existing tests and SQLite migrations pass; full PostgreSQL migration execution runs in CI and is not verified locally. |
-| Idempotency | Invoice process, quote preview, confirmation, and simulated lifecycle use explicit idempotency/state constraints. | In place for supported operations; no shared distributed idempotency store. |
-| Audit trails | Consent, event evaluation, invoice actions, quote decisions, and policy lifecycle events have audit/history records. Simulated policy lifecycle records use ordered event sequence numbers. | Application records exist; production DB role should deny update/delete on append-only audit/event tables. |
-| Upload/storage | Signature/content validation, size/page limits, private local-only development storage, private Supabase bucket verification, service-role backend use, consent/merchant scoped downloads, and no-store responses. | Controls in place; production proxy limits, malware scanning/quarantine, retention/deletion policy, and Supabase bucket policy review remain deployment work. |
-| Secrets/config | Secrets are read from environment and service-role/OpenAI keys are not sent to the frontend. Production config now fails fast on unsafe deployment defaults. | Use a managed secret store and rotation in deployment; no production secret manager is wired in this repository. |
-| Logging/health | Structured logs, request IDs, security headers, liveness and DB readiness checks. | Added; export/retention/alerting and error monitoring remain deployment work. |
-| Abuse resistance | Upload bounds exist; login and general API request rate limits are not implemented. | Production blocker before public exposure. Add gateway/app rate limiting and abuse monitoring. |
-| Legacy identity | Phase 1 merchant rows are retained but not automatically linked to verified Supabase identities. | Account-linking migration/workflow required before onboarding those records. |
-| Dependencies | Frontend offline audit found no vulnerabilities on this installed lockfile. Direct `latest` ranges remain in package metadata. | Pin direct package versions and use automated update review before release. |
-| Real integrations | OpenAI extraction, Supabase Auth/Storage against a live project, production ingress, and external insurer/payment integrations were not exercised. | Insurer/payment integrations remain explicitly out of scope. |
+| Authentication | JWT signature, issuer, audience, expiry, UUID subject checks; cached Supabase JWKS; development token guard. | Live Supabase issuer configuration, key rotation, and account recovery are unverified. |
+| Authorization/isolation | API operations resolve one merchant per authenticated subject; tests cover cross-merchant profile, invoice, event, quote, and policy access. | No database RLS is configured. This backend-only design relies on scoped application queries. Do not grant database access to clients; add RLS before any direct client/database path. |
+| Consent | Processing/content routes re-check purpose-specific consent; revocation blocks invoice, event, quote, and simulated-policy operations as covered by tests. | Future routes need the same review. Retained history and deletion behavior need a documented retention policy. |
+| Constraints/transactions | Migrations define foreign keys, uniqueness, checks and access indexes; invoice/quote/simulation idempotency and event concurrency have tests. | PostgreSQL execution is delegated to branch CI because this workstation has no PostgreSQL/Docker daemon. Verify CI before merge. |
+| Audit/lifecycle history | Migration 0007 prevents ordinary SQL update/delete on append-only evidence. | Production app role setup and trigger behavior on PostgreSQL are pending CI. Retention/deletion must account for append-only triggers and cascading foreign keys. |
+| Upload/storage | Content signatures, MIME checks, file/page bounds, private local development storage, private Supabase Storage configuration, merchant/consent checks and no-store downloads. | Ingress request limits, malware scanning/quarantine, Supabase bucket policy, object lifecycle, retention and deletion are deployment work. |
+| Rate limiting | Configurable API/profile limits and 429 tests. | Process-local only. Configure trusted-ingress shared throttling; do not trust arbitrary forwarded-IP headers. Behind a proxy, confirm the ASGI client address is set only by trusted proxy configuration. |
+| Secrets | Environment-based config; secrets are not compiled into frontend settings. | Use a managed secret store and rotation. No secret-manager integration is configured. |
+| Observability | JSON request logging, correlation IDs, health/readiness, optional bearer-protected metrics. | Metrics export, alert thresholds, log retention, error-reporting integration and on-call routing need deployment configuration. |
+| Database roles/backups | PostgreSQL pool/connect settings are configurable. | Provision a non-owner, non-superuser runtime role; define backup schedule, restore drills, encryption, retention and deletion workflows. No production backup/restore has been tested. |
+| Legacy identity | Existing unlinked merchant records are retained. | A verified account-linking and user-support workflow is required before migrating legacy records. |
+| External integrations | Mock extraction and simulated insurance remain explicit. | Live OpenAI, Supabase Auth/Storage, production ingress and error reporting have not been exercised. Payment and insurer integrations remain out of scope. |
 
-## Mobile responsiveness audit
+## Mobile and browser review
 
-Browser review performed at 390×844 phone, 768×1024 tablet, and 1280×900 desktop viewports. Main dashboard content was visually inspected; mobile navigation was opened and closed and navigation to invoice upload was exercised in the automated UI test. Narrow/tablet widths now use the same drawer navigation, while the desktop sidebar remains fixed.
+The responsive web UI was reviewed at **390×844**, **768×1024**, and **1280×900** in the connected browser. At all three widths, navigation to consent preferences/history, event simulator/history/detection, invoice upload/history, and insurance discovery succeeded; `document.documentElement.scrollWidth` equaled viewport width on each visited screen. At phone width, catalogue, quote-history and simulated-policy tabs were also opened. The 768 px drawer opened and closed correctly. Login and registration modes were opened; a local-only synthetic merchant was used for dashboard review.
 
-| Screen | Responsive treatment | Review |
-| --- | --- | --- |
-| Dashboard | Single-column cards at phone width; compact top bar and slide-in navigation | Phone and desktop screenshots inspected in the browser; tablet menu breakpoint adjusted. |
-| Invoice upload/review/history | Narrow grids, wrapping, scrollable history/table containers, 44 px controls and 16 px form text | CSS and component structure audited; manual upload/review at all widths not exercised. |
-| Product catalogue/quote preview/history | Single-column product cards and wrapping quote rows/tabs | CSS and component structure audited; manual quote creation at all widths not exercised. |
-| Simulated policy history/details | One-column review and event layouts; stacked status/actions at narrow widths | CSS and existing component tests reviewed; manual policy lifecycle at all widths not exercised. |
-| Profile, consent, event screens | Narrow forms/cards and single-column layouts; drawer supports all destinations | CSS audit and menu test; manual field-by-field test at each width not exercised. |
+The Playwright suite encodes these three viewports, navigation checks, overflow assertions, and dashboard screenshots (`docs/screenshots/task007-*.png`). Its first local run could not start Chromium: macOS returned `bootstrap_check_in ... Permission denied (1100)` before the browser test began. The equivalent browser tests and screenshot artifact are configured in GitHub Actions; their result is pending. Local screenshot observations are visible in the task conversation; browser captures could not be exported from the connected browser into repository files during this run.
 
-Known remaining mobile work: replace legacy hand-compressed CSS with component-scoped styles, add true browser visual regression tests, and manually test long invoice rows/dialogs with representative production data. No PWA was added because offline storage of merchant/invoice data would introduce unnecessary sensitive-data risk for this architecture.
+Automated browser coverage uses mocked API responses for frontend navigation/empty states. It does not claim a browser-driven invoice extraction, quote purchase, or policy cancellation journey. Backend integration/component tests cover those workflows. Invoice review forms and long populated tables still need manual visual review with representative data at every viewport. No native app or PWA/offline cache was added; offline storage of merchant and invoice data needs a separate design.
 
-## Automated test report
+## Actual local test report
 
-Commands executed locally from the repository root unless specified:
+Commands and outcomes from this Task 007 checkout:
 
 | Command | Result |
 | --- | --- |
-| `cd backend && .venv/bin/ruff check --fix app migrations tests && .venv/bin/ruff format app migrations tests && .venv/bin/ruff check app migrations tests` | Passed; Ruff reported all checks passed. |
-| `cd backend && .venv/bin/pytest -q` | **51 passed, 1 skipped, 1 warning**. PostgreSQL integration test skipped because `TEST_POSTGRES_URL` is unset. Warning: Starlette deprecation for httpx TestClient integration. |
-| `cd backend && .venv/bin/alembic upgrade head` | Passed against local SQLite; current head `0006_simulated_policy_lifecycle`. |
-| `cd frontend && npm run build` | Passed (TypeScript and Vite production build). |
-| `cd frontend && npm test -- --reporter=dot` | **7 test files passed, 24 tests passed**, including mobile navigation. |
-| `cd frontend && npm audit --offline` | Passed; 0 vulnerabilities reported from the installed lockfile/cache. |
-| `cd backend && TEST_POSTGRES_URL=... .venv/bin/pytest -q tests/test_postgres_integration.py` | Not run locally: Docker daemon and PostgreSQL binaries/server are unavailable. GitHub Actions provisions PostgreSQL 16, applies all migrations, and runs this integration test. CI result is pending PR execution. |
+| `cd backend && .venv/bin/ruff check app migrations tests` | Passed: all checks passed. |
+| `cd backend && .venv/bin/ruff format app migrations tests` | Passed: formatting completed. |
+| `cd backend && .venv/bin/alembic upgrade head` | Passed against local SQLite through `0007_append_only_history`. |
+| `cd backend && .venv/bin/pytest -q` | Passed: **62 passed, 1 skipped, 1 warning**. The PostgreSQL-only test skipped because `TEST_POSTGRES_URL` is unset. Warning: Starlette deprecation for `httpx` TestClient. |
+| `cd frontend && npx --cache ../work/npm-cache --yes npm@10.9.9 ci --ignore-scripts --no-audit --no-fund` | Passed: clean npm 10 install, **255 packages**. |
+| `cd frontend && npm run build` | Passed: TypeScript and Vite production build. |
+| `cd frontend && npm test -- --reporter=dot` | Passed: **24 tests across 7 files**. |
+| `cd frontend && npm audit --omit=dev --offline` | Passed: **0 production vulnerabilities** in the offline audit cache. |
+| `cd frontend && PLAYWRIGHT_BROWSERS_PATH=../work/playwright-browsers npm run test:e2e` | **Blocked before tests**: all 3 projects failed to launch Chromium due to host sandbox `bootstrap_check_in` permission denial. No browser assertions ran. |
+| PostgreSQL 16 run | **Not run locally**: Docker CLI is present, but its daemon/socket and `psql` are unavailable. CI now runs the complete suite against its disposable PostgreSQL 16 service; status is pending. |
 
-The PostgreSQL smoke test covers real database auth, consent persistence, and merchant isolation. Invoice, quote, and simulated-policy test suites currently execute against SQLite in the local test fixtures; expanding those workflows to run against PostgreSQL remains an explicit follow-up. Do not treat offline PostgreSQL SQL compilation as a substitute for a live run.
+## Remaining production blockers
 
-## Production blockers before public deployment
+1. Require a green Task 007 GitHub Actions run, including PostgreSQL migrations/integration tests and Playwright screenshots.
+2. Configure and verify a non-owner runtime database role, network restrictions, backups/restore, encryption, monitoring, alerting and retention/deletion.
+3. Configure trusted shared ingress throttling, HTTPS/proxy headers, body limits and log/metrics collection.
+4. Verify Supabase Auth/Storage and managed secret rotation in a non-production deployment; review private bucket policy and malware controls.
+5. Define a verified legacy merchant account-linking process and resolve how retention/deletion requests interact with immutable audit evidence.
+6. Manually review invoice review, quote preview and simulated-policy details/cancellation in a browser with populated test data at all three widths.
 
-1. Run and record successful PostgreSQL 16 CI results for the complete migration chain; expand PostgreSQL integration coverage to invoice, quote, and simulated-policy flows.
-2. Configure and verify live Supabase Auth and private Storage, deployment HTTPS/CORS/proxy body limits, managed secrets/rotation, backup/restore, retention/deletion, and production database least-privilege roles/RLS.
-3. Add API/login rate limiting, operational alerting, error reporting, and an append-only database permission policy for audit/lifecycle records.
-4. Decide and implement verified identity linkage for retained legacy merchant rows.
-5. Pin frontend direct dependencies and add a maintained dependency update process.
-6. Complete manual visual verification for invoice review, catalogue/quotes, and policy history at all three breakpoints, and publish image files with the PR before calling the screenshot deliverable complete.
-
-No payment collection, checkout, premium collection, real policy issuance, active coverage, or insurer integration has been added.
+Real payment collection, premium collection, insurer integration, policy issuance and active coverage are explicitly prohibited by this scope.

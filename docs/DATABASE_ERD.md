@@ -87,3 +87,7 @@ Migration 0004 follows `0003_simulated_events`; no prior migration is modified. 
 `simulated_policies`: one record per quote, merchant-scoped idempotency, unique `SIM-` reference, copied product/quote snapshots, confirmation and disclaimer references, deterministic simulated status, confirmation/start/expiry timestamps, optional cancellation reason, and strict database checks that `is_real_policy=false` and `coverage_is_active=false`.
 
 `simulated_policy_events`: append-only lifecycle event rows with policy and merchant FKs, status transition type, safe event details, demo-only check and creation time. Indexes support merchant history/status and policy event order. No real insurer, payment, checkout or policy issuance data is stored.
+
+## Task 007 append-only controls (migration 0007)
+
+Database triggers reject `UPDATE` and `DELETE` against `audit_logs`, `event_suppressions`, `quote_decisions`, `risk_events`, `simulation_confirmations`, and `simulated_policy_events`. Inserts remain available to the application. The runtime database role must not own these tables or have DDL/trigger-management privileges. Owners/superusers can bypass these protections. Retention and deletion workflows must account for audit references and these triggers; no personal-data purge workflow is implemented yet.

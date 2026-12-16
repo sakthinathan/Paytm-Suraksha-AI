@@ -5,12 +5,13 @@ from datetime import UTC, datetime, timedelta
 import jwt
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
+from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
+from test_database import create_test_engine, reset_postgres_data
 
 from app.core import auth
 from app.core.config import Settings
-from app.core.database import Base, get_db
+from app.core.database import get_db
 from app.main import app
 from app.models import AuditLog, EventRuleVersion, PaymentEvent
 
@@ -20,11 +21,12 @@ ISSUER = "https://event-test.supabase.co/auth/v1"
 
 @pytest.fixture
 def events_api(tmp_path, monkeypatch):
-    engine = create_engine(
-        f"sqlite:///{tmp_path / 'events.db'}",
-        connect_args={"check_same_thread": False, "timeout": 15},
+    from app import main
+
+    main.rate_limiter.reset()
+    engine = create_test_engine(
+        tmp_path, "events.db", connect_args={"check_same_thread": False, "timeout": 15}
     )
-    Base.metadata.create_all(engine)
     test_session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     seed_session = test_session()
     seed_session.add(
@@ -64,6 +66,8 @@ def events_api(tmp_path, monkeypatch):
     with TestClient(app) as client:
         yield client, test_session
     app.dependency_overrides.clear()
+    main.rate_limiter.reset()
+    reset_postgres_data(engine)
     engine.dispose()
 
 
@@ -300,6 +304,23 @@ def test_idempotent_event_creation_and_evaluation(events_api) -> None:
         == 1
     )
     db.close()
+
+
+def test_concurrent_idempotency_key_creates_one_payment_event(events_api) -> None:
+    client, _ = events_api
+    user_id = uuid.uuid4()
+    profile(client, user_id, "77")
+    grant_event_consents(client, user_id)
+    payload = event_payload(reference="PG-CONCURRENT-IDEMPOTENCY")
+
+    def create_event():
+        return simulate(client, user_id, payload, "concurrent-payment-key-007")
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        responses = list(executor.map(lambda _: create_event(), range(4)))
+
+    assert all(response.status_code in {200, 201} for response in responses)
+    assert len({response.json()["event_id"] for response in responses}) == 1
 
 
 def func_count_events():

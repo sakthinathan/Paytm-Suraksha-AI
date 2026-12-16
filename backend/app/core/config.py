@@ -1,4 +1,5 @@
 from functools import lru_cache
+from urllib.parse import urlsplit
 
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -9,6 +10,11 @@ class Settings(BaseSettings):
     app_env: str = "development"
     log_level: str = "INFO"
     database_url: str = "sqlite:///./suraksha.db"
+    database_pool_size: int = 5
+    database_max_overflow: int = 10
+    database_pool_timeout_seconds: float = 30.0
+    database_pool_recycle_seconds: int = 1800
+    database_connect_timeout_seconds: int = 5
     cors_origins: str = "http://localhost:5173"
     supabase_url: str = ""
     supabase_anon_key: str = ""
@@ -23,6 +29,11 @@ class Settings(BaseSettings):
     invoice_extraction_model: str = ""
     invoice_extraction_timeout_seconds: float = 60.0
     invoice_extraction_retries: int = 2
+    api_rate_limit_per_minute: int = 120
+    auth_rate_limit_per_minute: int = 12
+    rate_limit_window_seconds: int = 60
+    metrics_enabled: bool = False
+    metrics_bearer_token: str = ""
     openai_api_key: str = ""
     dev_auth_enabled: bool = False
 
@@ -37,20 +48,48 @@ class Settings(BaseSettings):
             raise ValueError("LOG_LEVEL must be a supported Python log level")
         if self.invoice_storage_provider not in {"local", "supabase"}:
             raise ValueError("INVOICE_STORAGE_PROVIDER must be local or supabase")
-        if self.invoice_max_file_size_bytes < 1 or self.invoice_max_pdf_pages < 1:
-            raise ValueError("Invoice size and page limits must be positive")
-        if self.invoice_extraction_timeout_seconds <= 0 or self.invoice_extraction_retries < 0:
-            raise ValueError("Invoice extraction timeout must be positive and retries nonnegative")
+        if not 1 <= self.invoice_max_file_size_bytes <= 100 * 1024 * 1024:
+            raise ValueError("INVOICE_MAX_FILE_SIZE_BYTES must be between 1 byte and 100 MB")
+        if not 1 <= self.invoice_max_pdf_pages <= 100:
+            raise ValueError("INVOICE_MAX_PDF_PAGES must be between 1 and 100")
+        if (
+            not 0 < self.invoice_extraction_timeout_seconds <= 300
+            or not 0 <= self.invoice_extraction_retries <= 5
+        ):
+            raise ValueError(
+                "Invoice extraction timeout must be at most 300 seconds and retries at most 5"
+            )
+        if (
+            self.database_pool_size < 1
+            or self.database_max_overflow < 0
+            or self.database_pool_timeout_seconds <= 0
+            or self.database_pool_recycle_seconds < 1
+            or self.database_connect_timeout_seconds < 1
+        ):
+            raise ValueError("Database pool sizes and timeouts must be positive and bounded")
+        if self.api_rate_limit_per_minute < 1 or self.auth_rate_limit_per_minute < 1:
+            raise ValueError("Rate limits must be positive")
+        if self.rate_limit_window_seconds < 1:
+            raise ValueError("RATE_LIMIT_WINDOW_SECONDS must be positive")
+        if self.metrics_enabled and len(self.metrics_bearer_token) < 32:
+            raise ValueError(
+                "METRICS_BEARER_TOKEN must be at least 32 characters when metrics are enabled"
+            )
         if self.dev_auth_enabled and self.app_env.lower() != "development":
             raise ValueError("DEV_AUTH_ENABLED is permitted only when APP_ENV=development")
         if environment == "production":
-            if not self.supabase_url.startswith("https://"):
+            supabase = urlsplit(self.supabase_url)
+            if (
+                supabase.scheme != "https"
+                or not supabase.hostname
+                or supabase.username
+                or supabase.password
+            ):
                 raise ValueError("A HTTPS SUPABASE_URL is required in production")
             if not self.sqlalchemy_database_url.startswith("postgresql+"):
                 raise ValueError("A PostgreSQL DATABASE_URL is required in production")
             if not self.cors_origin_list or any(
-                not origin.startswith("https://") or "*" in origin
-                for origin in self.cors_origin_list
+                not _is_https_origin(origin) for origin in self.cors_origin_list
             ):
                 raise ValueError("Production CORS_ORIGINS must contain explicit HTTPS origins")
         if self.invoice_storage_provider == "local" and self.app_env.lower() not in {
@@ -59,7 +98,9 @@ class Settings(BaseSettings):
         }:
             raise ValueError("Local invoice storage is permitted only in development or tests")
         if self.invoice_storage_provider == "supabase" and (
-            not self.supabase_url.startswith("https://") or not self.supabase_service_role_key
+            urlsplit(self.supabase_url).scheme != "https"
+            or not urlsplit(self.supabase_url).hostname
+            or not self.supabase_service_role_key
         ):
             raise ValueError(
                 "SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required for Supabase Storage"
@@ -85,6 +126,20 @@ class Settings(BaseSettings):
         if self.database_url.startswith("postgresql://"):
             return self.database_url.replace("postgresql://", "postgresql+psycopg://", 1)
         return self.database_url
+
+
+def _is_https_origin(origin: str) -> bool:
+    parsed = urlsplit(origin)
+    return (
+        parsed.scheme == "https"
+        and bool(parsed.hostname)
+        and parsed.username is None
+        and parsed.password is None
+        and parsed.path == ""
+        and not parsed.query
+        and not parsed.fragment
+        and "*" not in origin
+    )
 
 
 @lru_cache
