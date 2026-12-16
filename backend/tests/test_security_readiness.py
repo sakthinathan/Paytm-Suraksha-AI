@@ -91,7 +91,7 @@ def test_preflight_never_exposes_secrets(capsys, monkeypatch):
     assert "failed" in captured.err
 
 
-def test_smoke_test_checks_and_no_token_leak(capsys):
+def test_smoke_test_checks_and_no_token_leak(capsys, monkeypatch):
     def fake_requester(url: str, *, headers=None):
         if url.endswith(("/health/live", "/health/ready", "/health")):
             return 200, '{"status":"ok"}'
@@ -103,7 +103,8 @@ def test_smoke_test_checks_and_no_token_leak(capsys):
     assert all(item.passed for item in results)
     assert len(results) == 7
 
-    assert smoke_main(["--base-url", "https://staging.example.com"]) in (0, 1)
+    monkeypatch.setattr("scripts.staging_smoke_test._http_request", fake_requester)
+    assert smoke_main(["--base-url", "https://staging.example.com", "--token", "secret-jwt-token"]) == 0
     out = capsys.readouterr().out
     assert "secret-jwt-token" not in out
 

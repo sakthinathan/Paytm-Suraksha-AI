@@ -31,9 +31,10 @@ def run_smoke_tests(
     base_url: str,
     *,
     token: str | None = None,
-    requester=_http_request,
+    requester=None,
 ) -> list[SmokeCheckResult]:
     """Run essential unauthenticated and optional authenticated smoke checks against base_url."""
+    requester = requester or _http_request
     base = base_url.rstrip("/")
     checks: list[tuple[str, str, int, dict[str, str] | None]] = [
         ("liveness", "/health/live", 200, None),
