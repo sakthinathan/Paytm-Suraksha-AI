@@ -40,3 +40,26 @@ button{touch-action:manipulation}
   .onboard-form input,.profile-form input,.profile-form select,.insurance-detail-card select,.insurance-detail-card input,.simulation-cancel textarea{font-size:16px;min-height:44px}.primary-button,.hero-button,.outline-button,.text-button,.insurance-tabs button{min-height:44px}.page-footer{flex-wrap:wrap}
 }
 @media(max-width:400px){.topbar{padding:0 9px}.crumb,.crumb-slash{display:none}.demo-pill{max-width:112px;font-size:8px}.avatar.small{width:29px;height:29px}.dashboard-content{padding:18px 12px}.greeting-row{flex-direction:column}.greeting-row>.outline-button{align-self:flex-start}.stats-grid{grid-template-columns:1fr}.invoice-header-grid,.invoice-line-grid{grid-template-columns:1fr}.consent-card-foot{flex-wrap:wrap}}
+
+.demo-walkthrough{display:grid;gap:14px;margin-top:18px;background:#fff;border:1px solid #e6ece9;border-radius:12px;padding:18px;min-width:0}
+.demo-walkthrough-banner{display:flex;gap:12px;align-items:flex-start;border:1px solid #f0e3c7;border-radius:8px;background:#fff7e7;color:#80602a;padding:12px 14px;font-size:10px;line-height:1.55}
+.demo-walkthrough-banner p{margin:4px 0 0}
+.demo-walkthrough-head{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap}
+.demo-walkthrough-head h2{font:700 17px Manrope;color:#27443c;margin:4px 0}
+.demo-refresh-btn{display:inline-flex;align-items:center;gap:6px}
+.demo-step-list{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.demo-step-card{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;border:1px solid #e8efeb;border-radius:10px;padding:12px 14px;background:#fbfdfc;min-width:0}
+.demo-step-card.done{border-color:#c9e4d5;background:#f3faf6}
+.demo-step-status{color:#8fa098;display:grid;place-items:center}
+.demo-step-card.done .demo-step-status{color:#278362}
+.demo-step-body{min-width:0}
+.demo-step-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.demo-step-num{font-size:9px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:#2c7d64;background:#e8f6ef;border-radius:12px;padding:3px 8px}
+.demo-step-title b{font:700 12px Manrope;color:#2e4841}
+.demo-step-body p{margin:5px 0 0;font-size:10px;color:#667870;line-height:1.5}
+.demo-step-action{white-space:nowrap}
+@media(max-width:720px){
+  .demo-walkthrough{padding:14px}
+  .demo-step-card{grid-template-columns:auto 1fr;align-items:flex-start}
+  .demo-step-action{grid-column:2;justify-self:start}
+}

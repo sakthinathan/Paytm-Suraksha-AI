@@ -49,10 +49,10 @@ Commands and outcomes from this Task 007 checkout:
 | --- | --- |
 | `cd backend && .venv/bin/ruff check app migrations tests` | Passed: all checks passed. |
 | `cd backend && DATABASE_URL="sqlite:////tmp/suraksha-fresh-migration-0071.db" .venv/bin/alembic upgrade head` | Passed against fresh local SQLite through `0007_append_only_history`. |
-| `cd backend && .venv/bin/pytest -q` | Passed: **63 passed, 1 skipped, 1 warning** (with SQLite `PRAGMA foreign_keys=ON` enforced). The PostgreSQL-only test skipped because `TEST_POSTGRES_URL` is unset. Warning: Starlette deprecation for `httpx` TestClient. |
+| `cd backend && .venv/bin/pytest -q` | Passed: **65 passed, 1 skipped, 1 warning** (with SQLite `PRAGMA foreign_keys=ON` enforced, including Task 008 `test_demo_journey.py`). The PostgreSQL-only test skipped because `TEST_POSTGRES_URL` is unset. Warning: Starlette deprecation for `httpx` TestClient. |
 | `cd frontend && npm run build` | Passed: TypeScript and Vite production build (`dist/`). |
-| `cd frontend && npm test -- --reporter=dot` | Passed: **24 tests across 7 files**. |
-| `cd frontend && PLAYWRIGHT_BROWSERS_PATH=../work/playwright-browsers npm run test:e2e` | Passed: **3 passed** (`mobile`, `tablet`, `desktop`) and generated `docs/screenshots/task007-{desktop,tablet,mobile}.png`. |
+| `cd frontend && npm test -- --reporter=dot` | Passed: **26 tests across 8 files** (including `DemoWalkthrough.test.tsx`). |
+| `cd frontend && PLAYWRIGHT_BROWSERS_PATH=../work/playwright-browsers npm run test:e2e` | Passed: **6 passed** (`responsive.spec.ts` + `demo-journey.spec.ts` across `mobile`, `tablet`, `desktop`) and generated `docs/screenshots/task007-*.png` and `docs/screenshots/task008-demo-*.png`. |
 | `cd frontend && npm audit --omit=dev` | Passed: **0 vulnerabilities**. |
 | PostgreSQL 16 run | **Not run locally**: Docker daemon/socket and `psql` are unavailable locally. Verified via GitHub Actions `Quality gates` workflow (`postgres:16` service). |
 

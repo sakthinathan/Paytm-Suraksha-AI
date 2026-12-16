@@ -15,6 +15,11 @@ vi.mock('../services/api', () => ({
   getMyProfile: vi.fn(async () => ({ owner_name: 'Asha Rao', business_name: 'Asha Stores', business_type: 'retail' })),
   getCurrentConsents: vi.fn(async () => []),
   getConsentHistory: vi.fn(async () => []),
+  getEvents: vi.fn(async () => []),
+  getRiskEvents: vi.fn(async () => []),
+  getInvoices: vi.fn(async () => []),
+  getInsuranceQuotes: vi.fn(async () => []),
+  getSimulatedPolicies: vi.fn(async () => ({ policy_status: 'SIMULATED_POLICY_HISTORY', simulation: true, is_real_policy: false, coverage_is_active: false, policies: [] })),
 }))
 
 describe('mobile navigation', () => {
