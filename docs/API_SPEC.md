@@ -153,3 +153,11 @@ All routes below require an authenticated merchant and the existing active `invo
 - `POST /api/v1/simulations/policies/{policy_id}/cancel`: body `{ "reason": "..." }` (3–240 characters); requires a confirmation in the frontend and transitions only a currently simulated active record.
 
 Successful state sequence: `SIMULATION_REQUESTED → SIMULATED_POLICY_CREATED → SIMULATED_POLICY_ACTIVE`. An adapter error records `SIMULATION_FAILED`; the 30-day simulation interval may transition an active record to `SIMULATED_POLICY_EXPIRED`; an eligible active record may transition to `SIMULATED_POLICY_CANCELLED`. Invalid state changes, expired/dismissed/unsaved/ineligible quotes and conflicting idempotency return 409. Cross-merchant quote or policy access returns 404. All statuses are simulated data; none means actual insurance, policy issuance or active coverage. The mock adapter is local and deterministic. No payment, checkout, premium collection or real `/policies/issue` route exists.
+# Operational endpoints and request controls
+
+- `GET /health/live` reports process liveness without querying the database.
+- `GET /health/ready` and backward-compatible `GET /health` return 503 if the configured database cannot answer a readiness query.
+- `GET /internal/metrics` is hidden with 404 by default. When `METRICS_ENABLED=true`, it requires `Authorization: Bearer <METRICS_BEARER_TOKEN>` (minimum 32 characters) and returns low-cardinality Prometheus text. Keep the endpoint on a private network; responses disable caching.
+- API requests receive a UUID `X-Request-ID` response header. A caller-supplied ID is accepted only when it parses as a UUID; otherwise a new UUID is generated. JSON logs exclude request bodies, query strings and authorization headers.
+- API paths use configurable per-process rate limits: `API_RATE_LIMIT_PER_MINUTE` (default 120) and `AUTH_RATE_LIMIT_PER_MINUTE` (default 12 for profile creation), over `RATE_LIMIT_WINDOW_SECONDS` (default 60). A limited request returns 429 and `Retry-After`. These in-memory counters are not shared across workers; public deployments must add trusted ingress throttling.
+

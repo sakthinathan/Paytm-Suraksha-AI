@@ -1,0 +1,1 @@
+Playwright generates `task007-desktop.png`, `task007-tablet.png`, and `task007-mobile.png` during CI and uploads them in the `task-007-responsive-screenshots` Actions artifact. The images are browser captures of the demo dashboard with mocked API responses.

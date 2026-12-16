@@ -3,7 +3,7 @@ name: Quality gates
 on:
   pull_request:
   push:
-    branches: [main, feature/production-readiness-mobile-audit]
+    branches: [main, feature/task-007-production-readiness-closure]
 
 jobs:
   backend:
@@ -21,7 +21,6 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       DATABASE_URL: postgresql+psycopg://suraksha:suraksha-test@localhost:5432/suraksha_test
-      TEST_POSTGRES_URL: postgresql+psycopg://suraksha:suraksha-test@localhost:5432/suraksha_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -35,7 +34,13 @@ jobs:
         working-directory: backend
       - run: .venv/bin/alembic upgrade head
         working-directory: backend
-      - run: .venv/bin/pytest -q
+      - run: DATABASE_URL="sqlite:///${RUNNER_TEMP}/suraksha-fresh-migration.db" .venv/bin/alembic upgrade head
+        working-directory: backend
+      - name: Run SQLite regression suite
+        run: .venv/bin/pytest -q
+        working-directory: backend
+      - name: Run full PostgreSQL 16 integration suite
+        run: TEST_POSTGRES_URL="${DATABASE_URL}" .venv/bin/pytest -q
         working-directory: backend
 
   frontend:
@@ -53,5 +58,15 @@ jobs:
         working-directory: frontend
       - run: npm test -- --reporter=dot
         working-directory: frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - run: npm run test:e2e
+        working-directory: frontend
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task-007-responsive-screenshots
+          path: docs/screenshots/task007-*.png
+          if-no-files-found: warn
       - run: npm audit --omit=dev
         working-directory: frontend

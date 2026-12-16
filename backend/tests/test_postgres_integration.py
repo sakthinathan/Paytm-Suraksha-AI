@@ -7,8 +7,9 @@ from datetime import UTC, datetime, timedelta
 import jwt
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 from sqlalchemy.orm import sessionmaker
+from test_database import create_test_engine, reset_postgres_data
 
 from app.core import auth
 from app.core.config import Settings
@@ -37,8 +38,8 @@ def token(user_id: uuid.UUID) -> str:
 
 
 @pytest.fixture
-def postgres_client(monkeypatch):
-    engine = create_engine(POSTGRES_URL, pool_pre_ping=True)
+def postgres_client(monkeypatch, tmp_path):
+    engine = create_test_engine(tmp_path, "unused.db")
     sessions = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
     def override_get_db():
@@ -61,6 +62,7 @@ def postgres_client(monkeypatch):
     with TestClient(app) as client:
         yield client, engine
     app.dependency_overrides.clear()
+    reset_postgres_data(engine)
     engine.dispose()
 
 

@@ -1,10 +1,12 @@
+import hmac
 import json
 import logging
 import time
 import uuid
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -16,6 +18,8 @@ from app.api.merchants import router as merchants_router
 from app.api.simulations import router as simulations_router
 from app.core.config import get_settings
 from app.core.database import engine
+from app.core.observability import RequestMetrics
+from app.core.rate_limit import FixedWindowLimiter
 
 settings = get_settings()
 
@@ -51,6 +55,8 @@ root_logger = logging.getLogger()
 root_logger.handlers = [handler]
 root_logger.setLevel(settings.log_level.upper())
 logger = logging.getLogger(__name__)
+rate_limiter = FixedWindowLimiter()
+request_metrics = RequestMetrics()
 app = FastAPI(
     title=settings.app_name,
     version="0.2.0",
@@ -74,13 +80,63 @@ app.include_router(insurance_router)
 app.include_router(simulations_router)
 
 
+@app.exception_handler(Exception)
+async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+    request_id = getattr(request.state, "request_id", "unavailable")
+    logger.error(
+        "unhandled_application_error",
+        extra={"request_id": request_id, "error_type": type(exc).__name__},
+    )
+    return JSONResponse(
+        {"detail": "Internal server error"},
+        status_code=500,
+        headers={"X-Request-ID": request_id},
+    )
+
+
 @app.middleware("http")
 async def request_context(request: Request, call_next):
     request_id = request.headers.get("X-Request-ID", "")
-    if not request_id or len(request_id) > 64 or not request_id.isascii():
+    try:
+        request_id = str(uuid.UUID(request_id))
+    except (ValueError, AttributeError):
         request_id = str(uuid.uuid4())
+    request.state.request_id = request_id
     started = time.perf_counter()
-    response = await call_next(request)
+    path = request.url.path
+    if path.startswith("/api/v1/"):
+        bucket = "auth" if path == "/api/v1/auth/profile" else "api"
+        client = request.client.host if request.client else "unknown"
+        limit = (
+            settings.auth_rate_limit_per_minute
+            if bucket == "auth"
+            else settings.api_rate_limit_per_minute
+        )
+        allowed, retry_after = rate_limiter.allow(
+            bucket, client, limit, settings.rate_limit_window_seconds
+        )
+        response = (
+            await call_next(request)
+            if allowed
+            else JSONResponse(
+                {"detail": "Too many requests. Try again later."},
+                status_code=429,
+                headers={"Retry-After": str(retry_after)},
+            )
+        )
+    else:
+        response = await call_next(request)
+    duration = time.perf_counter() - started
+    route = getattr(request.scope.get("route"), "path", "unmatched")
+    status_code = response.status_code
+    request_metrics.increment("requests", f"{request.method.lower()}_{status_code // 100}xx")
+    request_metrics.observe_latency(route, duration)
+    if status_code == 401 and path.startswith("/api/v1/"):
+        request_metrics.increment("authentication_failures")
+    if status_code >= 500 and path.startswith("/api/v1/"):
+        request_metrics.increment("api_failures")
+        if any(segment in path for segment in ("/invoices/", "/insurance/", "/simulations/")):
+            request_metrics.increment("processing_failures")
     response.headers["X-Request-ID"] = request_id
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
@@ -92,12 +148,26 @@ async def request_context(request: Request, call_next):
         extra={
             "request_id": request_id,
             "method": request.method,
-            "path": request.url.path,
-            "status_code": response.status_code,
-            "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+            "path": path,
+            "status_code": status_code,
+            "duration_ms": round(duration * 1000, 2),
         },
     )
     return response
+
+
+@app.get("/internal/metrics", include_in_schema=False)
+def metrics(authorization: str | None = Header(default=None)) -> Response:
+    if not settings.metrics_enabled:
+        raise HTTPException(status_code=404, detail="Not found")
+    expected = f"Bearer {settings.metrics_bearer_token}"
+    if authorization is None or not hmac.compare_digest(authorization, expected):
+        raise HTTPException(status_code=401, detail="Metrics authentication required")
+    return Response(
+        content=request_metrics.render_prometheus(),
+        media_type="text/plain; version=0.0.4; charset=utf-8",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.get("/health/live", tags=["health"])

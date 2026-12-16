@@ -13,6 +13,8 @@ private-invoices/
 node_modules/
 dist/
 coverage/
+frontend/test-results/
+frontend/playwright-report/
 .DS_Store
 
 *.egg-info/
