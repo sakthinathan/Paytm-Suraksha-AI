@@ -8,6 +8,8 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 *.db
+backend/private-invoices/
+private-invoices/
 node_modules/
 dist/
 coverage/

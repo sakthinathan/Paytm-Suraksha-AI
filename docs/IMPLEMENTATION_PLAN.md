@@ -17,3 +17,9 @@ Supabase Auth client and FastAPI JWT verification; merchant identity/profile API
 ## Task 003 completed scope
 
 Synthetic `SIMULATOR` event generation, authenticated merchant-scoped event/history APIs, both-consent gate, deterministic versioned restocking rules, duplicate/frequency suppression, audit records, React simulator/history/result screens, and Alembic `0003_simulated_payment_events`. No live payments, credentials, premiums or insurance offers. Defaults (₹5,000, 2 per rolling day, 30-minute spacing) are experimental demo thresholds, not insurer-approved underwriting or regulatory requirements. On consent revocation, processing stops; prior synthetic events, results and audit history are retained.
+
+## Task 004 — invoice upload and multimodal extraction
+
+Completed scope: authenticated invoice upload/history/detail/file APIs; invoice consent and merchant-scoped authorization; signature/page/size validation; private local-dev and Supabase Storage adapters; mock and configurable OpenAI multimodal Responses providers; schema-validated extraction, deterministic reconciliation, versioned history, merchant review/confirmation/rejection, frontend screens, and Alembic 0004. Mock mode is explicit `MOCK_PROVIDER` and returns an empty template without reading document contents. No insurance product, eligibility, premium, offer, checkout, policy or payment integration is included.
+
+Storage/provider controls: `INVOICE_STORAGE_PROVIDER=local|supabase`; local only in development/test. Production uses a private bucket (`INVOICE_STORAGE_BUCKET`), `SUPABASE_URL`, server-only `SUPABASE_SERVICE_ROLE_KEY`. AI defaults to mock; real extraction requires `INVOICE_EXTRACTION_PROVIDER=openai`, `OPENAI_API_KEY`, and `INVOICE_EXTRACTION_MODEL`. Limits default to 10 MB and 10 PDF pages. Consent revocation blocks future upload/process/content access/review while retaining private files, confirmed rows and audit history.

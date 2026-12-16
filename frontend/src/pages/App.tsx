@@ -5,11 +5,12 @@ import { ConsentHistory } from '../components/ConsentHistory'
 import { ConsentPreferences } from '../components/ConsentPreferences'
 import { MerchantProfileForm } from '../components/MerchantProfileForm'
 import { EventDetails, EventHistory, PaymentEventSimulator, RestockingHistory } from '../components/EventTools'
+import { InvoiceDetail, InvoiceHistory, InvoiceUploader } from '../components/InvoiceTools'
 import { createLocalSession, login, logout, register, restoreSession, supabase, watchSession, type AuthSession } from '../services/auth'
-import { ApiError, createProfile, evaluateEvent, getConsentHistory, getCurrentConsents, getEvent, getMyProfile, grantConsent, revokeConsent, updateProfile } from '../services/api'
-import type { ConsentRecord, ConsentType, CurrentConsent, Merchant, MerchantCreate, MerchantUpdate, PaymentEvent, RiskEvent } from '../types/merchant'
+import { ApiError, createProfile, evaluateEvent, getConsentHistory, getCurrentConsents, getEvent, getInvoice, getMyProfile, grantConsent, revokeConsent, updateProfile } from '../services/api'
+import type { ConsentRecord, ConsentType, CurrentConsent, Invoice, Merchant, MerchantCreate, MerchantUpdate, PaymentEvent, RiskEvent } from '../types/merchant'
 
-type View = 'overview' | 'profile' | 'consent' | 'history' | 'simulator' | 'events' | 'opportunities' | 'event-detail'
+type View = 'overview' | 'profile' | 'consent' | 'history' | 'simulator' | 'events' | 'opportunities' | 'event-detail' | 'invoice-upload' | 'invoice-history' | 'invoice-detail'
 
 export default function App() {
   const [session, setSession] = useState<AuthSession | null>(null)
@@ -22,6 +23,7 @@ export default function App() {
   const [error, setError] = useState('')
   const [selectedEvent, setSelectedEvent] = useState<PaymentEvent | null>(null)
   const [selectedRisk, setSelectedRisk] = useState<RiskEvent | null>(null)
+  const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null)
 
   useEffect(() => {
     let active = true
@@ -97,6 +99,9 @@ export default function App() {
     <NavButton active={view === 'simulator'} icon={<CreditCard size={18}/>} label="Event simulator" onClick={() => setView('simulator')}/>
     <NavButton active={view === 'events' || view === 'event-detail'} icon={<Clock3 size={18}/>} label="Event history" onClick={() => setView('events')}/>
     <NavButton active={view === 'opportunities'} icon={<ShieldCheck size={18}/>} label="Detection history" onClick={() => setView('opportunities')}/>
+    <div className="sidebar-label event-nav-label">INVOICES</div>
+    <NavButton active={view === 'invoice-upload'} icon={<CreditCard size={18}/>} label="Upload invoice" onClick={() => setView('invoice-upload')}/>
+    <NavButton active={view === 'invoice-history' || view === 'invoice-detail'} icon={<Clock3 size={18}/>} label="Invoice history" onClick={() => setView('invoice-history')}/>
     <div className="sidebar-bottom"><button className="nav-item" onClick={() => void handleLogout()}><LogOut size={17}/> Sign out</button><div className="profile-mini"><div className="avatar">{merchant?.owner_name.slice(0,1) ?? 'M'}</div><div><b>{merchant?.owner_name}</b><span>{merchant?.business_name}</span></div></div></div>
   </aside>
   <main className="main-area"><header className="topbar"><div><span className="crumb">Account</span><span className="crumb-slash">/</span><b>{viewTitle(view)}</b></div><div className="topbar-right">{session.isLocal && <span className="demo-pill"><span/> Local development identity</span>}<button className="icon-button" aria-label="Notifications"><Bell size={18}/></button><div className="avatar small">{merchant?.owner_name.slice(0,1) ?? 'M'}</div></div></header>
@@ -117,6 +122,9 @@ export default function App() {
       {view === 'events' && <PageHeader eyebrow="SYNTHETIC EVENT LOG" title="Event history" subtitle="Only synthetic events created for your merchant are shown."><EventHistory token={session.accessToken} onSelect={event => { setSelectedEvent(event); setSelectedRisk(event.latest_evaluation ?? null); setView('event-detail') }}/></PageHeader>}
       {view === 'opportunities' && <PageHeader eyebrow="DETERMINISTIC DEMO RESULTS" title="Restocking detection history" subtitle="Potential restocking signals are experimental and are not insurance offers."><RestockingHistory token={session.accessToken} onSelect={result => { setSelectedRisk(result); void getEvent(session.accessToken, result.payment_event_id).then(setSelectedEvent).catch(reason => setError(reason.message)); setView('event-detail') }}/></PageHeader>}
       {view === 'event-detail' && <PageHeader eyebrow="SIMULATED EVENT DETAILS" title="Event and evaluation" subtitle="Review the synthetic event and its saved rule result."><EventDetails event={selectedEvent} risk={selectedRisk} onEvaluate={async event => { try { setSelectedRisk(await evaluateEvent(session.accessToken, event.event_id)) } catch (reason) { if (reason instanceof ApiError && reason.status === 403) setError('Consent required. No detection result was created. Manage consent preferences to continue.') ; else setError(reason instanceof Error ? reason.message : 'Could not evaluate event.') } }}/><button className="text-button grant-button history-link" onClick={() => setView('events')}>← Event history</button></PageHeader>}
+      {view === 'invoice-upload' && <PageHeader eyebrow="PRIVATE DOCUMENT INTAKE" title="Upload a purchase invoice" subtitle="Invoice processing requires its own explicit consent."><InvoiceUploader token={session.accessToken} onManageConsent={() => setView('consent')} onUploaded={invoice => { setSelectedInvoice(invoice); setView('invoice-detail') }}/><button className="text-button grant-button history-link" onClick={() => setView('invoice-history')}>View invoice history →</button></PageHeader>}
+      {view === 'invoice-history' && <PageHeader eyebrow="PRIVATE DOCUMENTS" title="Invoice history" subtitle="Invoices and extraction results belong to your signed-in merchant account."><InvoiceHistory token={session.accessToken} onSelect={invoice => { void getInvoice(session.accessToken, invoice.invoice_id).then(value => { setSelectedInvoice(value); setView('invoice-detail') }).catch(reason => setError(reason.message)) }}/></PageHeader>}
+      {view === 'invoice-detail' && selectedInvoice && <PageHeader eyebrow="INVOICE EXTRACTION REVIEW" title={selectedInvoice.original_filename} subtitle="Check every field and save your corrections before confirming the invoice."><InvoiceDetail token={session.accessToken} invoice={selectedInvoice} onChange={setSelectedInvoice} onManageConsent={() => setView('consent')}/><button className="text-button grant-button history-link" onClick={() => setView('invoice-history')}>← Invoice history</button></PageHeader>}
       <footer className="page-footer"><span>© 2026 Data Nova · Hackathon prototype</span><span>{session.isLocal ? 'Local-only development identity' : 'Authenticated with Supabase Auth'}</span></footer>
     </section>
   </main></div>
@@ -126,4 +134,4 @@ function Brand() { return <div className="brand"><div className="brand-mark"><Sh
 function DemoNote({ local }: { local: boolean }) { return <div className="demo-note"><span className="demo-dot"/><span><b>{local ? 'Local development identity' : 'Hackathon prototype'}</b><br/>Not an official Paytm product. No real insurance is offered.</span></div> }
 function NavButton({ active, icon, label, onClick }: { active: boolean; icon: React.ReactNode; label: string; onClick: () => void }) { return <button className={`nav-item ${active ? 'active' : ''}`} onClick={onClick}><span className="nav-icon">{icon}</span>{label}</button> }
 function PageHeader({ eyebrow, title, subtitle, children }: { eyebrow: string; title: string; subtitle: string; children: React.ReactNode }) { return <div className="page-section"><p className="date-label">{eyebrow}</p><h1 className="page-title">{title}</h1><p className="subtitle page-subtitle">{subtitle}</p><div className="page-section-content">{children}</div></div> }
-function viewTitle(view: View) { return ({overview:'Overview',profile:'Merchant profile',consent:'Consent preferences',history:'Consent history',simulator:'Payment event simulator',events:'Event history',opportunities:'Restocking detection history','event-detail':'Event details'})[view] }
+function viewTitle(view: View) { return ({overview:'Overview',profile:'Merchant profile',consent:'Consent preferences',history:'Consent history',simulator:'Payment event simulator',events:'Event history',opportunities:'Restocking detection history','event-detail':'Event details','invoice-upload':'Upload invoice','invoice-history':'Invoice history','invoice-detail':'Invoice review'})[view] }

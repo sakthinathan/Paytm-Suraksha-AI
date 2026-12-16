@@ -5,10 +5,12 @@ erDiagram
   MERCHANTS ||--o{ CONSENTS : records
   MERCHANTS ||--o{ AUDIT_LOGS : owns
   CONSENTS ||--o{ AUDIT_LOGS : audited_by
-  MERCHANTS ||--o{ PAYMENT_EVENTS : future
-  PAYMENT_EVENTS ||--o{ RISK_EVENTS : future
-  MERCHANTS ||--o{ INVOICES : future
-  INVOICES ||--|{ INVOICE_ITEMS : future
+  MERCHANTS ||--o{ PAYMENT_EVENTS : simulates
+  PAYMENT_EVENTS ||--o{ RISK_EVENTS : evaluates
+  MERCHANTS ||--o{ INVOICES : uploads
+  INVOICES ||--o{ INVOICE_EXTRACTIONS : extracts
+  INVOICES ||--o{ INVOICE_ITEMS : contains
+  INVOICE_EXTRACTIONS ||--o{ INVOICE_ITEMS : versions
   INSURANCE_PRODUCTS ||--o{ PREMIUM_RULES : future
   MERCHANTS ||--o{ INSURANCE_OFFERS : future
   INSURANCE_OFFERS ||--o| POLICIES : future
@@ -30,7 +32,7 @@ UUID primary key; merchant FK; actor Supabase UUID; action, entity type/id, safe
 
 ## Future tables
 
-Payment events, risk events, invoices/items, insurance products, premium rules, offers and policies remain future phases. Future event and invoice services must call `assert_active_consent` for the relevant type before processing.
+Insurance products, premium rules, offers and policies remain future phases. Existing event and invoice services call `assert_active_consent` for the relevant type before processing.
 
 ## Access strategy and portability
 
@@ -45,3 +47,13 @@ All present merchant/consent reads and writes are server-authorised from a verif
 `risk_events`: UUID key, merchant and payment-event FKs, decision, eligible flag, reason JSON, suppression reason, rule version, immutable JSON configuration snapshot, evaluated/created times. Unique `(payment_event_id, rule_version)` makes evaluation retry safe; partial unique index allows one `POTENTIAL_RESTOCKING` per origin event across versions.
 
 `event_suppressions`: UUID key, merchant and payment-event FKs, reason code, rule version and creation time. Events and decisions are retained after consent revocation as synthetic audit history; future processing is blocked. Demo thresholds are configuration examples only, not underwriting requirements.
+
+## Task 004 implemented tables (migration 0004)
+
+`invoices`: UUID and merchant FK, sanitized display filename, storage provider and private object path (no public URL), verified content type, positive file size, SHA-256, lifecycle status, separately reviewed/confirmed header snapshots, upload/process/confirm timestamps, and optional rejection reason. Unique `(merchant_id,file_sha256)` makes duplicate uploads idempotent; private path is unique.
+
+`invoice_extractions`: UUID, invoice FK, monotonically increasing extraction version, provider/model, immutable raw structured JSON, separately saved reviewed JSON and review validation, confidence/field confidence, provider and validation warnings/errors/differences, status and timestamp. Unique `(invoice_id, extraction_version)` preserves reprocessing history.
+
+`invoice_items`: UUID, invoice and extraction FKs, line number, original extracted item values, optional `merchant_values` JSON for correction deltas and `merchant_confirmed`. A composite FK ensures an item cannot reference an extraction from a different invoice; unique `(extraction_id,line_number)` and confidence/line checks apply. All invoice data is reached through a merchant-owned invoice.
+
+Migration 0004 follows `0003_simulated_events`; no prior migration is modified. Storage object removal is available through the abstraction, but there is no client delete endpoint in this phase. Consent revocation blocks access/processing while historical records and objects remain retained.

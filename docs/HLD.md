@@ -79,3 +79,67 @@ sequenceDiagram
 ```
 
 Limits and thresholds are illustrative, configurable demo rules, not insurer-approved underwriting or regulatory requirements. No live Paytm, UPI, bank, insurer, premium, offer or policy integration exists.
+
+## Task 004 — private invoice extraction and review
+
+Invoice files are accepted only after authenticated merchant resolution and active `invoice_processing` consent. The server validates the actual file signature, file size, page count/image decode, then assigns a UUID-only private object path and stores a SHA-256 fingerprint. Duplicate content for the same merchant returns its existing invoice. Files are never exposed through public URLs; authenticated download streams the object through FastAPI after an ownership and consent check. Local storage is limited to development/tests and uses owner-only permissions. Deployed storage uses a verified private Supabase Storage bucket with a server-only service-role key.
+
+```mermaid
+sequenceDiagram
+  participant M as Merchant
+  participant UI as React dashboard
+  participant API as FastAPI
+  participant C as Consent service
+  participant S as Private storage
+  participant AI as Extraction provider
+  participant DB as Database
+  M->>UI: Choose PDF, JPEG or PNG
+  UI->>API: POST /invoices/upload (multipart)
+  API->>DB: Lock merchant from verified identity
+  API->>C: Check invoice_processing consent
+  alt consent missing or revoked
+    C-->>API: Denied
+    API->>DB: Audit invoice.processing_blocked
+    API-->>UI: 403
+  else consent active
+    API->>API: Check size, signature, decode and PDF pages
+    API->>S: Store under generated private object path
+    API->>DB: Insert UPLOADED invoice + audit
+    API-->>UI: Invoice ID and UPLOADED
+    M->>UI: Process invoice
+    UI->>API: POST /invoices/{id}/process
+    API->>C: Recheck consent and merchant ownership
+    API->>S: Read private file and verify SHA-256
+    API->>AI: Structured multimodal extraction request
+    AI-->>API: Candidate invoice data
+    API->>API: Validate schema, GSTIN, amounts and reconciliation
+    API->>DB: Save immutable extraction version, items and validation; set REVIEW_REQUIRED
+    API-->>UI: Provider label, candidate values, validation warnings
+    M->>UI: Correct and save fields
+    UI->>API: PATCH /invoices/{id}/review
+    API->>DB: Save merchant edits separately from original extraction
+    M->>UI: Confirm or reject
+    UI->>API: POST confirm/reject
+    API->>DB: Persist explicit final decision and audit
+  end
+```
+
+Processing runs synchronously in the API worker with a bounded provider timeout/retry policy. The processing service can later move to a background worker without changing the storage/provider boundaries. `MOCK_PROVIDER` returns a blank template and never claims to read the document. OpenAI mode uses a configurable Responses API model with structured output; the backend sends PDF or image bytes and `store=false`. Provider/model metadata and raw extraction snapshots are retained. Model confidence is a signal, not factual certainty. Merchant-confirmed data is stored separately; no invoice values become confirmed until the user confirms. Invoices and extraction history are retained after consent revocation; new content reads, uploads, processing and review operations are blocked until re-consent.
+
+## Task 004 storage and provider boundaries
+
+```mermaid
+flowchart LR
+  B[Merchant browser] -->|bearer + multipart| API[Invoice API]
+  API --> AUTH[JWT identity]
+  API --> CONSENT[Existing consent service]
+  API --> STORE[Private storage interface]
+  STORE --> LOCAL[Local dev/test filesystem]
+  STORE --> SB[Private Supabase Storage]
+  API --> EXTRACT[Extraction provider interface]
+  EXTRACT --> MOCK[Explicit blank-template mock]
+  EXTRACT --> AI[Configured multimodal Responses API]
+  API --> DB[(Invoices + versioned extractions + review snapshots)]
+```
+
+The browser never sees service-role credentials or object paths. Local storage is a development/test adapter. Production storage must be private and is checked as private by the Supabase adapter. The AI adapter is provider-boundary isolated, uses configurable model/key, and returns only schema-validated candidate data. The API keeps raw extraction, merchant corrections and confirmation records distinct.

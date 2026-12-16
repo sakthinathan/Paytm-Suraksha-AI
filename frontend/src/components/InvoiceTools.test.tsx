@@ -1,0 +1,38 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { InvoiceDetail, InvoiceHistory, InvoiceUploader } from './InvoiceTools'
+import type { Invoice, InvoiceData } from '../types/merchant'
+import { confirmInvoice, getInvoices, processInvoice, rejectInvoice, reviewInvoice, uploadInvoice } from '../services/api'
+
+vi.mock('../services/api', () => ({
+  ApiError: class ApiError extends Error { constructor(message: string, readonly status: number) { super(message) } },
+  confirmInvoice: vi.fn(), downloadInvoiceFile: vi.fn(), getInvoices: vi.fn(), processInvoice: vi.fn(), rejectInvoice: vi.fn(), reviewInvoice: vi.fn(), uploadInvoice: vi.fn(),
+}))
+const data: InvoiceData = {
+  header: { supplier_name: null, supplier_gstin: null, invoice_number: null, invoice_date: null, merchant_name: null, merchant_gstin: null, currency: null, subtotal: null, taxable_amount: null, cgst: null, sgst: null, igst: null, other_charges: null, total_amount: null, purchase_category: null },
+  items: [],
+}
+const base: Invoice = {
+  invoice_id: 'invoice-1', merchant_id: 'merchant-1', original_filename: 'bill.pdf', content_type: 'application/pdf', file_size: 123, file_sha256: 'abc', status: 'REVIEW_REQUIRED', uploaded_at: '2026-01-01T00:00:00Z', processed_at: '2026-01-01T00:00:00Z', confirmed_at: null, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z', extraction_history: [], confirmed_data: null,
+  extraction: { extraction_id: 'extract-1', extraction_version: 1, provider: 'MOCK_PROVIDER', model: 'empty-review-template-v1', raw_structured_output: data, reviewed_output: null, metadata: { provider: 'MOCK_PROVIDER', model: 'empty-review-template-v1', extraction_status: 'COMPLETED', overall_confidence: null, field_confidence: {}, warnings: ['Mock mode does not read document contents.'], extracted_at: '2026-01-01T00:00:00Z' }, validation: { status: 'REVIEW_REQUIRED', errors: [], warnings: ['INVOICE_DATE_MISSING_REVIEW_REQUIRED'], differences: [] }, created_at: '2026-01-01T00:00:00Z' },
+}
+const mocks = { confirmInvoice: vi.mocked(confirmInvoice), getInvoices: vi.mocked(getInvoices), processInvoice: vi.mocked(processInvoice), rejectInvoice: vi.mocked(rejectInvoice), reviewInvoice: vi.mocked(reviewInvoice), uploadInvoice: vi.mocked(uploadInvoice) }
+
+describe('invoice workflow UI', () => {
+  beforeEach(() => vi.clearAllMocks())
+  it('rejects unsupported files before upload', async () => {
+    render(<InvoiceUploader token="token" onUploaded={vi.fn()} onManageConsent={vi.fn()}/>); const file = new File(['no'], 'invoice.txt', { type: 'text/plain' }); fireEvent.change(screen.getByLabelText('Choose invoice'), { target: { files: [file] } }); fireEvent.click(screen.getByRole('button', { name: 'Upload invoice' })); expect((await screen.findByRole('alert')).textContent).toContain('PDF, JPEG or PNG'); expect(mocks.uploadInvoice).not.toHaveBeenCalled()
+  })
+  it('submits a supported invoice and opens the returned record', async () => {
+    mocks.uploadInvoice.mockResolvedValue({ invoice: base, duplicate: false }); const onUploaded = vi.fn(); render(<InvoiceUploader token="token" onUploaded={onUploaded} onManageConsent={vi.fn()}/>); const file = new File(['%PDF-1.4'], 'invoice.pdf', { type: 'application/pdf' }); fireEvent.change(screen.getByLabelText('Choose invoice'), { target: { files: [file] } }); fireEvent.click(screen.getByRole('button', { name: 'Upload invoice' })); await waitFor(() => expect(onUploaded).toHaveBeenCalledWith(base)); expect(mocks.uploadInvoice).toHaveBeenCalled()
+  })
+  it('shows extraction provider and lets a merchant correct and confirm values', async () => {
+    const correctedData = { ...data, header: { ...data.header, supplier_name: 'Asha Wholesale' } }; const reviewed = { ...base, extraction: { ...base.extraction!, reviewed_output: correctedData } }; mocks.reviewInvoice.mockResolvedValue(reviewed); mocks.confirmInvoice.mockResolvedValue({ ...reviewed, status: 'CONFIRMED', confirmed_data: correctedData }); const onChange = vi.fn(); const { rerender } = render(<InvoiceDetail token="token" invoice={base} onChange={onChange} onManageConsent={vi.fn()}/>); expect(screen.getByText(/MOCK PROVIDER/)).toBeTruthy(); expect(screen.getByText(/Mock mode does not read/)).toBeTruthy(); expect(screen.getByText(/Invoice Date Missing Review Required/)).toBeTruthy(); fireEvent.change(screen.getByLabelText(/^Supplier name/), { target: { value: 'Asha Wholesale' } }); fireEvent.click(screen.getByRole('button', { name: 'Save merchant corrections' })); await waitFor(() => expect(mocks.reviewInvoice).toHaveBeenCalled()); expect(mocks.reviewInvoice.mock.calls[0][2].header.supplier_name).toBe('Asha Wholesale'); rerender(<InvoiceDetail token="token" invoice={reviewed} onChange={onChange} onManageConsent={vi.fn()}/>); fireEvent.click(screen.getByRole('button', { name: 'Confirm invoice' })); await waitFor(() => expect(mocks.confirmInvoice).toHaveBeenCalledWith('token', 'invoice-1'))
+  })
+  it('submits invoice rejection', async () => {
+    mocks.rejectInvoice.mockResolvedValue({ ...base, status: 'REJECTED' }); render(<InvoiceDetail token="token" invoice={base} onChange={vi.fn()} onManageConsent={vi.fn()}/>); fireEvent.click(screen.getByRole('button', { name: 'Reject invoice' })); await waitFor(() => expect(mocks.rejectInvoice).toHaveBeenCalledWith('token', 'invoice-1', 'Merchant rejected after review'))
+  })
+  it('renders invoice history records and loading/error states', async () => {
+    mocks.getInvoices.mockImplementation(() => new Promise(() => {})); const { rerender } = render(<InvoiceHistory token="first" onSelect={vi.fn()}/>); expect(screen.getByText('Loading invoice history…')).toBeTruthy(); mocks.getInvoices.mockResolvedValue([base]); rerender(<InvoiceHistory token="second" onSelect={vi.fn()}/>); expect(await screen.findByText('bill.pdf')).toBeTruthy(); mocks.getInvoices.mockRejectedValue(new Error('offline')); rerender(<InvoiceHistory token="third" onSelect={vi.fn()}/>); expect((await screen.findByRole('alert')).textContent).toContain('offline')
+  })
+})

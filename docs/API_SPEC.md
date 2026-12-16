@@ -61,7 +61,7 @@ Registration (`signUp`), login (`signInWithPassword`), session persistence/refre
 
 ## Other endpoints
 
-`GET /health` is public and checks database connectivity. Payment events, invoice processing, offers, eligibility, pricing and policy endpoints are not implemented in Task 002.
+`GET /health` is public and checks database connectivity. Payment-event and invoice endpoints are documented below. Offers, eligibility, pricing and policy endpoints are not implemented.
 
 ## Task 003 — simulated payment events
 
@@ -81,3 +81,26 @@ Requires `Idempotency-Key` header (8–128 chars). Body accepts `event_type` (`s
 - `GET /api/v1/events/summary`: event/evaluation totals and consent-blocked attempt count.
 
 Evaluation response includes `decision`, `eligible`, `reason_codes`, `suppression_reason`, `rule_version`, saved `rule_configuration`, and UTC `evaluated_at`. Decisions are `POTENTIAL_RESTOCKING`, `NOT_ELIGIBLE`, `SUPPRESSED`, and `CONSENT_REQUIRED` (the latter is a blocked API response, not a saved opportunity). A potential result is only an experimental demo signal; this phase does not calculate premiums or issue insurance offers/policies. Default configurable demo limits: ₹5,000 minimum, two potential results per rolling 24 hours, 30-minute interval and one potential per source event. These are not insurer-approved underwriting or regulatory requirements.
+
+## Task 004 — invoice upload, extraction and review
+
+All invoice APIs require an authenticated bearer token and derive merchant scope from its verified identity. `invoice_processing` consent is checked before upload, processing, extraction/content access, review, confirm and reject. A blocked attempt returns 403 with code `INVOICE_PROCESSING_CONSENT_REQUIRED` and creates an audit entry; no file bytes are read or processed by the handler. Revocation blocks future operations while stored private files, confirmed data and extraction/audit history remain retained. Re-consent restores access.
+
+### Upload and history
+
+- `POST /api/v1/invoices/upload`: multipart field `file`. Supported PDF, JPEG and PNG; configurable default 10 MB and 10 PDF pages. Actual signature, decoded content and filename extension are validated. Returns `{invoice, duplicate}` with 201; same content for the same merchant returns the existing invoice with 200. The SHA-256 is the upload idempotency key. `merchant_id` is never accepted from the client.
+- `GET /api/v1/invoices?limit=50`: merchant-scoped metadata history (maximum 100).
+- `GET /api/v1/invoices/{invoice_id}`: merchant-owned invoice, latest extraction/review data, and `extraction_history`; requires active invoice consent.
+- `GET /api/v1/invoices/{invoice_id}/file`: authenticated proxy download, private/no-store; no storage URL is returned.
+
+### Processing and merchant decision
+
+- `POST /api/v1/invoices/{invoice_id}/process`: synchronous bounded extraction. UPLOADED and FAILED may process. Repeating a normal call after REVIEW_REQUIRED returns the existing extraction. Explicit reprocessing uses `?reprocess=true` plus a new `Idempotency-Key`; repeated keys do not create new versions. Confirmed/rejected invoices return 409. Safe provider failure returns 502 and status FAILED.
+- `GET /api/v1/invoices/{invoice_id}/extraction`: latest structured extraction, provider/model, metadata, validation status/errors/warnings and reconciliation differences.
+- `PATCH /api/v1/invoices/{invoice_id}/review`: accepts only editable `header` and `items` fields. Provider/model/confidence/status/ownership fields are forbidden. Saves a separate reviewed snapshot.
+- `POST /api/v1/invoices/{invoice_id}/confirm`: confirms the saved review only if required header values and at least one complete line item are supplied and no validation errors remain. Writes confirmed values and audit record; returns 409 if incomplete.
+- `POST /api/v1/invoices/{invoice_id}/reject`: optional `reason` string; marks a reviewable invoice REJECTED and preserves its extraction.
+
+Statuses: `UPLOADED`, `PROCESSING`, `REVIEW_REQUIRED`, `CONFIRMED`, `FAILED`, `REJECTED`. Provider extraction values stay in `raw_structured_output`; merchant edits stay in `reviewed_output`/`merchant_values`; confirmed values are separately marked. Reconciliation never silently adjusts extracted numbers.
+
+Processing is idempotent by invoice state: repeating a normal process request after it reaches REVIEW_REQUIRED returns the existing extraction. To explicitly reprocess a REVIEW_REQUIRED invoice, call `POST /process?reprocess=true` with a new `Idempotency-Key` (8–128 characters); repeating the same key returns the existing result. Reprocessing preserves earlier extraction versions, which are available in `extraction_history` and the invoice detail response.

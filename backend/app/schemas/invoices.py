@@ -1,0 +1,147 @@
+import uuid
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from enum import StrEnum
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+class InvoiceStatus(StrEnum):
+    UPLOADED = "UPLOADED"
+    PROCESSING = "PROCESSING"
+    REVIEW_REQUIRED = "REVIEW_REQUIRED"
+    CONFIRMED = "CONFIRMED"
+    FAILED = "FAILED"
+    REJECTED = "REJECTED"
+
+
+class PurchaseCategory(StrEnum):
+    INVENTORY_RESTOCK = "inventory_restock"
+    INVENTORY_PURCHASE = "inventory_purchase"
+    OTHER = "other"
+
+
+class InvoiceLineItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    description: str | None = Field(default=None, max_length=500)
+    product_code_or_hsn: str | None = Field(default=None, max_length=32)
+    quantity: Decimal | None = None
+    unit: str | None = Field(default=None, max_length=32)
+    unit_price: Decimal | None = None
+    taxable_amount: Decimal | None = None
+    gst_rate: Decimal | None = None
+    gst_amount: Decimal | None = None
+    line_total: Decimal | None = None
+    product_category: str | None = Field(default=None, max_length=80)
+    confidence: Decimal | None = Field(default=None, ge=0, le=1)
+
+
+class InvoiceHeader(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    supplier_name: str | None = Field(default=None, max_length=240)
+    supplier_gstin: str | None = Field(default=None, max_length=15)
+    invoice_number: str | None = Field(default=None, max_length=120)
+    invoice_date: date | None = None
+    merchant_name: str | None = Field(default=None, max_length=240)
+    merchant_gstin: str | None = Field(default=None, max_length=15)
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
+    subtotal: Decimal | None = None
+    taxable_amount: Decimal | None = None
+    cgst: Decimal | None = None
+    sgst: Decimal | None = None
+    igst: Decimal | None = None
+    other_charges: Decimal | None = None
+    total_amount: Decimal | None = None
+    purchase_category: PurchaseCategory | None = None
+
+
+class InvoiceDocumentData(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    header: InvoiceHeader = Field(default_factory=InvoiceHeader)
+    items: list[InvoiceLineItem] = Field(default_factory=list, max_length=500)
+
+
+class ExtractionMetadata(BaseModel):
+    provider: str
+    model: str
+    extraction_status: str
+    overall_confidence: Decimal | None = Field(default=None, ge=0, le=1)
+    field_confidence: dict[str, Decimal] = Field(default_factory=dict)
+    warnings: list[str] = Field(default_factory=list)
+    extracted_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+    @field_validator("extracted_at")
+    @classmethod
+    def normalize_utc(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)
+
+
+class ReconciliationDifference(BaseModel):
+    field: str
+    extracted_value: Decimal | None
+    calculated_value: Decimal
+    difference: Decimal
+
+
+class InvoiceValidation(BaseModel):
+    status: str
+    errors: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    differences: list[ReconciliationDifference] = Field(default_factory=list)
+
+
+class InvoiceExtractionView(BaseModel):
+    extraction_id: uuid.UUID
+    extraction_version: int
+    provider: str
+    model: str
+    raw_structured_output: InvoiceDocumentData
+    reviewed_output: InvoiceDocumentData | None = None
+    metadata: ExtractionMetadata
+    validation: InvoiceValidation
+    created_at: datetime
+
+
+class InvoiceRead(BaseModel):
+    invoice_id: uuid.UUID
+    merchant_id: uuid.UUID
+    original_filename: str
+    content_type: str
+    file_size: int
+    file_sha256: str
+    status: InvoiceStatus
+    uploaded_at: datetime
+    processed_at: datetime | None
+    confirmed_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+    extraction: InvoiceExtractionView | None = None
+    extraction_history: list[InvoiceExtractionView] = Field(default_factory=list)
+    confirmed_data: InvoiceDocumentData | None = None
+
+
+class ReviewInvoiceInput(InvoiceDocumentData):
+    """Only merchant-editable extracted invoice fields; provider metadata is excluded."""
+
+
+class InvoiceRejectInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class UploadInvoiceResult(BaseModel):
+    invoice: InvoiceRead
+    duplicate: bool = False
+
+
+def json_value(value: Any) -> Any:
+    if isinstance(value, BaseModel):
+        return value.model_dump(mode="json")
+    return value

@@ -2,9 +2,9 @@
 
 **Hackathon prototype. Not an official Paytm product.** This prototype uses demo merchant data. It does not connect to payment rails, collect premiums, or issue real policies.
 
-## Task 003 scope
+## Task 004 scope
 
-This prototype includes Supabase Auth, authenticated merchant profiles and explicit consent management, plus synthetic payment-event simulation and deterministic restocking detection. Event processing requires both payment-event and restocking consents. Generated events are synthetic (`SIMULATOR`); no live payment credentials or integrations are used. Potential results are demo signals only, not insurance offers or policies.
+The prototype includes authenticated merchant profiles and consent management, simulated payment events and deterministic restocking signals, and private invoice upload with schema-guided extraction and merchant review. Invoice processing requires explicit `invoice_processing` consent. Local mock mode works without AI credentials and is clearly labeled `MOCK_PROVIDER`; it returns a blank review template and does not read document contents. Real multimodal extraction is opt-in through a configured provider, API key and model.
 
 Read the [HLD](docs/HLD.md), [LLD](docs/LLD.md), [database ERD](docs/DATABASE_ERD.md), [API specification](docs/API_SPEC.md), and [implementation plan](docs/IMPLEMENTATION_PLAN.md).
 
@@ -31,6 +31,10 @@ The example disables local identity mode by default. If Supabase credentials are
 
 The default `DATABASE_URL` is SQLite. Replace it with a PostgreSQL URL for Supabase deployment. Health check: `http://localhost:8000/health`; API docs: `http://localhost:8000/docs`.
 
+Invoice processing defaults to private local storage and mock extraction in development. Local files are kept under `INVOICE_LOCAL_STORAGE_DIR` (default `./private-invoices`) with owner-only filesystem permissions. For deployment, create a **private** Supabase Storage bucket named by `INVOICE_STORAGE_BUCKET`, set `INVOICE_STORAGE_PROVIDER=supabase`, and set server-only `SUPABASE_SERVICE_ROLE_KEY`. The backend verifies the bucket is private and proxies file access after authentication and consent checks. Never expose the service-role key in frontend environment variables.
+
+To enable real OpenAI multimodal extraction, set `INVOICE_EXTRACTION_PROVIDER=openai`, `OPENAI_API_KEY`, and `INVOICE_EXTRACTION_MODEL` to a model available to your API project that supports Responses API structured outputs and PDF/image inputs. The API key stays on the backend. Set timeout/retry controls with `INVOICE_EXTRACTION_TIMEOUT_SECONDS` and `INVOICE_EXTRACTION_RETRIES`. The provider request disables response storage. Model output remains untrusted until the merchant reviews and confirms it.
+
 ## Configure the frontend
 
 ```bash
@@ -46,9 +50,9 @@ Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` to enable real Supabase reg
 
 ```bash
 cd backend
-.venv/bin/pytest -q
 .venv/bin/ruff check app migrations tests
-alembic upgrade head
+.venv/bin/pytest -q
+.venv/bin/alembic upgrade head
 ```
 
 ```bash
@@ -57,7 +61,7 @@ npm test
 npm run build
 ```
 
-The tests cover protected APIs, merchant ownership, consent grant/revoke/re-consent and event gates, audit records, idempotency, deterministic decisions, suppression and concurrency, plus frontend authentication, consent and event screens. Migration 0003 creates event/rule/suppression tables and seeds configurable `demo-v1` rules.
+The tests cover protected APIs, merchant ownership, consent gates, event rules, invoice file validation, storage access, mock/provider behavior, reconciliation, review lifecycle and frontend flows. Migration 0003 adds events; migration 0004 adds invoices, versioned extractions and extracted/merchant-reviewed line items.
 
 ## Security and known limits
 
@@ -68,4 +72,7 @@ The tests cover protected APIs, merchant ownership, consent grant/revoke/re-cons
 - JWT verification supports asymmetric JWKS verification and legacy HS256 verification.
 - Default experimental demo rules: supplier payments categorized as inventory restock/purchase, minimum ₹5,000, at most 2 potential results in a rolling 24 hours, at least 30 minutes apart, and one potential per payment event. These are not insurer-approved underwriting or regulatory requirements.
 - Consent revocation blocks future event creation/evaluation. Previously stored synthetic events, decisions, suppressions and audit records are retained as historical records.
+- Invoice revocation blocks future processing, content reads, downloads and review actions. Stored private files and extraction history are retained; access resumes only after re-consent.
+- Default extraction mode is an explicit blank-template mock. Extraction confidence is a model signal, not certainty; AI output is untrusted until merchant confirmation.
+- Local file storage is restricted to development and tests. Production must use a private Supabase Storage bucket; production ingress should also enforce a 10 MB request-body limit.
 - No custom password storage, real payment processing, premium calculations, insurance offers or policy issuance are implemented.

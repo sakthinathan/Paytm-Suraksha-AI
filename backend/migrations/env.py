@@ -5,7 +5,16 @@ from sqlalchemy import engine_from_config, pool
 
 from app.core.config import get_settings
 from app.core.database import Base
-from app.models import EventRuleVersion, EventSuppression, Merchant, PaymentEvent, RiskEvent  # noqa: F401
+from app.models import (  # noqa: F401  # noqa: F401
+    EventRuleVersion,
+    EventSuppression,
+    Invoice,
+    InvoiceExtraction,
+    InvoiceItem,
+    Merchant,
+    PaymentEvent,
+    RiskEvent,
+)
 
 config = context.config
 config.set_main_option("sqlalchemy.url", get_settings().sqlalchemy_database_url.replace("%", "%%"))

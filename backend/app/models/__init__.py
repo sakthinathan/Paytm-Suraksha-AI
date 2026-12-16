@@ -1,4 +1,5 @@
 from app.models.consent import AuditLog, Consent
+from app.models.invoices import Invoice, InvoiceExtraction, InvoiceItem
 from app.models.merchant import Merchant
 
 __all__ = [
@@ -6,6 +7,9 @@ __all__ = [
     "Consent",
     "EventRuleVersion",
     "EventSuppression",
+    "Invoice",
+    "InvoiceExtraction",
+    "InvoiceItem",
     "Merchant",
     "PaymentEvent",
     "RiskEvent",

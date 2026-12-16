@@ -1,0 +1,90 @@
+import { useEffect, useState } from 'react'
+import { ApiError, confirmInvoice, downloadInvoiceFile, getInvoices, processInvoice, rejectInvoice, reviewInvoice, uploadInvoice } from '../services/api'
+import type { Invoice, InvoiceData, InvoiceHeader, InvoiceLine } from '../types/merchant'
+
+const MAX_FILE_BYTES = 10 * 1024 * 1024
+const headerFields: { key: keyof InvoiceHeader; label: string; type?: string }[] = [
+  { key: 'supplier_name', label: 'Supplier name' }, { key: 'supplier_gstin', label: 'Supplier GSTIN' },
+  { key: 'invoice_number', label: 'Invoice number' }, { key: 'invoice_date', label: 'Invoice date', type: 'date' },
+  { key: 'merchant_name', label: 'Buyer / merchant name' }, { key: 'merchant_gstin', label: 'Buyer GSTIN' },
+  { key: 'currency', label: 'Currency' }, { key: 'purchase_category', label: 'Purchase category' },
+  { key: 'subtotal', label: 'Subtotal', type: 'number' }, { key: 'taxable_amount', label: 'Taxable amount', type: 'number' },
+  { key: 'cgst', label: 'CGST', type: 'number' }, { key: 'sgst', label: 'SGST', type: 'number' },
+  { key: 'igst', label: 'IGST', type: 'number' }, { key: 'other_charges', label: 'Other charges', type: 'number' },
+  { key: 'total_amount', label: 'Invoice total', type: 'number' },
+]
+const lineFields: { key: keyof InvoiceLine; label: string; type?: string }[] = [
+  { key: 'description', label: 'Description' }, { key: 'product_code_or_hsn', label: 'HSN / product code' },
+  { key: 'quantity', label: 'Quantity', type: 'number' }, { key: 'unit', label: 'Unit' },
+  { key: 'unit_price', label: 'Unit price', type: 'number' }, { key: 'taxable_amount', label: 'Taxable', type: 'number' },
+  { key: 'gst_rate', label: 'GST %', type: 'number' }, { key: 'gst_amount', label: 'GST amount', type: 'number' },
+  { key: 'line_total', label: 'Line total', type: 'number' }, { key: 'product_category', label: 'Product category' },
+]
+
+export function InvoiceUploader({ token, onUploaded, onManageConsent }: { token: string; onUploaded: (invoice: Invoice) => void; onManageConsent: () => void }) {
+  const [file, setFile] = useState<File | null>(null); const [progress, setProgress] = useState(0); const [busy, setBusy] = useState(false); const [error, setError] = useState('')
+  async function submit() {
+    setError('')
+    if (!file) { setError('Choose a PDF, JPEG or PNG invoice.'); return }
+    if (file.size <= 0) { setError('The selected file is empty.'); return }
+    if (file.size > MAX_FILE_BYTES) { setError('Maximum invoice size is 10 MB.'); return }
+    const name = file.name.toLowerCase()
+    if (!(name.endsWith('.pdf') || name.endsWith('.jpg') || name.endsWith('.jpeg') || name.endsWith('.png'))) { setError('Use a PDF, JPEG or PNG file.'); return }
+    setBusy(true); setProgress(0)
+    try { const result = await uploadInvoice(token, file, setProgress); onUploaded(result.invoice) }
+    catch (reason) { if (reason instanceof ApiError && reason.status === 403) setError('Invoice processing consent is required before uploading.'); else setError(reason instanceof Error ? reason.message : 'Could not upload the invoice.') }
+    finally { setBusy(false) }
+  }
+  return <section className="invoice-card upload-card"><span className="invoice-demo-label">PRIVATE INVOICE · DEMO PROTOTYPE</span><h2>Upload a purchase invoice</h2><p>Accepted files: PDF, JPEG or PNG. Maximum size 10 MB. PDF files may contain up to 10 pages.</p><label className="invoice-file-input">Choose invoice<input aria-label="Choose invoice" type="file" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" onChange={e => { setFile(e.target.files?.[0] ?? null); setError('') }}/></label>{file && <div className="invoice-selected-file"><b>{file.name}</b><span>{(file.size / 1024 / 1024).toFixed(2)} MB</span></div>}{busy && <div className="upload-progress" role="status"><span style={{ width: `${progress}%` }}/><small>{progress ? `Uploading ${progress}%` : 'Uploading invoice…'}</small></div>}{error && <div className="invoice-alert" role="alert">{error}{error.includes('consent') && <button className="text-button grant-button" onClick={onManageConsent}>Review consent →</button>}</div>}<button className="primary-button" disabled={busy || !file} onClick={() => void submit()}>{busy ? 'Uploading…' : 'Upload invoice'}</button><p className="invoice-private-note">Stored privately. Only this signed-in merchant can access the file and extraction.</p></section>
+}
+
+export function InvoiceHistory({ token, onSelect }: { token: string; onSelect: (invoice: Invoice) => void }) {
+  const [invoices, setInvoices] = useState<Invoice[]>([]); const [loading, setLoading] = useState(true); const [error, setError] = useState('')
+  useEffect(() => { let alive = true; getInvoices(token).then(value => { if (alive) setInvoices(value) }).catch(reason => { if (alive) setError(reason.message) }).finally(() => { if (alive) setLoading(false) }); return () => { alive = false } }, [token])
+  if (loading) return <p className="muted-state">Loading invoice history…</p>
+  if (error) return <div role="alert" className="invoice-alert">{error}</div>
+  if (!invoices.length) return <p className="muted-state">No invoices uploaded yet.</p>
+  return <div className="invoice-history-list">{invoices.map(invoice => <button className="invoice-history-row" key={invoice.invoice_id} onClick={() => onSelect(invoice)}><span><b>{invoice.original_filename}</b><small>{new Date(invoice.uploaded_at).toLocaleString()} · {invoice.content_type}</small></span><span className={`invoice-status ${invoice.status.toLowerCase()}`}>{invoice.status.replace(/_/g, ' ')}</span></button>)}</div>
+}
+
+export function InvoiceDetail({ token, invoice, onChange, onManageConsent }: { token: string; invoice: Invoice; onChange: (invoice: Invoice) => void; onManageConsent: () => void }) {
+  const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [progressMessage, setProgressMessage] = useState('')
+  const extraction = invoice.extraction
+  const extractedData = invoice.confirmed_data ?? extraction?.reviewed_output ?? extraction?.raw_structured_output
+  async function action(kind: 'process' | 'confirm' | 'reject' | 'save') {
+    setBusy(true); setError(''); setProgressMessage(kind === 'process' ? 'Processing invoice…' : '')
+    try {
+      let updated: Invoice
+      if (kind === 'process') updated = await processInvoice(token, invoice.invoice_id)
+      else if (kind === 'confirm') updated = await confirmInvoice(token, invoice.invoice_id)
+      else if (kind === 'reject') updated = await rejectInvoice(token, invoice.invoice_id, 'Merchant rejected after review')
+      else if (editorData) updated = await reviewInvoice(token, invoice.invoice_id, editorData)
+      else return
+      onChange(updated)
+    } catch (reason) {
+      if (reason instanceof ApiError && reason.status === 403) setError('Invoice processing consent is required to access or change invoice contents.')
+      else setError(reason instanceof Error ? reason.message : 'Invoice action failed.')
+    } finally { setBusy(false); setProgressMessage('') }
+  }
+  const [editorData, setEditorData] = useState<InvoiceData | null>(null)
+  useEffect(() => { setEditorData(invoice.extraction?.reviewed_output ?? invoice.extraction?.raw_structured_output ?? null) }, [invoice.extraction?.extraction_id, invoice.updated_at])
+  async function download() {
+    try { const blob = await downloadInvoiceFile(token, invoice.invoice_id); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = invoice.original_filename; a.click(); URL.revokeObjectURL(url) }
+    catch (reason) { if (reason instanceof ApiError && reason.status === 403) setError('Invoice processing consent is required to access the file.'); else setError(reason instanceof Error ? reason.message : 'Could not download the private invoice.') }
+  }
+  return <div className="invoice-detail-stack"><section className="invoice-card invoice-summary"><div><span className="invoice-demo-label">PRIVATE INVOICE</span><h2>{invoice.original_filename}</h2><p>{invoice.content_type} · {(invoice.file_size / 1024 / 1024).toFixed(2)} MB · Uploaded {new Date(invoice.uploaded_at).toLocaleString()}</p></div><span className={`invoice-status ${invoice.status.toLowerCase()}`}>{invoice.status.replace(/_/g, ' ')}</span><button className="outline-button" onClick={() => void download()}>Download original</button></section>
+    {progressMessage && <p role="status" className="muted-state">{progressMessage}</p>}{error && <div role="alert" className="invoice-alert">{error}{error.includes('consent') && <button className="text-button grant-button" onClick={onManageConsent}>Review consent →</button>}</div>}
+    {['UPLOADED', 'FAILED'].includes(invoice.status) && <section className="invoice-card"><h3>{invoice.status === 'FAILED' ? 'Extraction failed' : 'Ready to process'}</h3><p>{invoice.status === 'FAILED' ? 'You can retry extraction. Previous extraction versions remain available.' : 'Start schema-guided extraction using the configured provider.'}</p><button className="primary-button" disabled={busy} onClick={() => void action('process')}>{busy ? 'Processing…' : invoice.status === 'FAILED' ? 'Retry extraction' : 'Process invoice'}</button></section>}
+    {invoice.status === 'PROCESSING' && <p role="status" className="muted-state">Invoice processing is in progress…</p>}
+    {extraction && <section className="invoice-card extraction-card"><div className="extraction-heading"><div><span className="eyebrow">EXTRACTION VERSION {extraction.extraction_version}</span><h2>Review extracted values</h2></div><div className={`provider-badge ${extraction.provider.toLowerCase().includes('mock') ? 'mock' : 'real'}`}>{extraction.provider.includes('MOCK') ? 'MOCK PROVIDER' : 'REAL PROVIDER'} · {extraction.model}</div></div><div className="invoice-source-note">AI extracted values are suggestions. Merchant edits are shown separately until you confirm this invoice.</div>
+      {extraction.metadata.warnings.map(w => <p className="invoice-warning" key={w}>{w}</p>)}
+      {extractedData && <><h3>Invoice header</h3><div className="invoice-header-grid">{headerFields.map(field => <label key={field.key}>{field.label}<input type={field.type ?? 'text'} step={field.type === 'number' ? 'any' : undefined} disabled={invoice.status !== 'REVIEW_REQUIRED' || invoice.confirmed_at !== null} value={editorData?.header[field.key] ?? ''} onChange={e => setEditorData(current => current ? { ...current, header: { ...current.header, [field.key]: e.target.value || null } } : current)}/><small className="invoice-field-origin">{originLabel(editorData?.header[field.key], extraction.raw_structured_output.header[field.key], invoice.status)}</small></label>)}</div><div className="invoice-items-title"><h3>Line items</h3>{invoice.status === 'REVIEW_REQUIRED' && <button className="outline-button" onClick={() => setEditorData(current => current ? { ...current, items: [...current.items, emptyLine()] } : current)}>Add item</button>}</div><div className="invoice-line-list">{(editorData?.items ?? []).map((item, index) => <div className="invoice-line-card" key={index}><div className="invoice-line-heading"><b>Item {index + 1}</b><span>AI confidence: {item.confidence ?? 'Not provided'}</span>{invoice.status === 'REVIEW_REQUIRED' && <button aria-label={`Remove item ${index + 1}`} className="text-button revoke-button" onClick={() => setEditorData(current => current ? { ...current, items: current.items.filter((_, i) => i !== index) } : current)}>Remove</button>}</div><div className="invoice-line-grid">{lineFields.map(field => <label key={field.key}>{field.label}<input type={field.type ?? 'text'} step={field.type === 'number' ? 'any' : undefined} disabled={invoice.status !== 'REVIEW_REQUIRED'} value={item[field.key] ?? ''} onChange={e => setEditorData(current => current ? { ...current, items: current.items.map((line, i) => i === index ? { ...line, [field.key]: e.target.value || null } : line) } : current)}/><small className="invoice-field-origin">{originLabel(item[field.key], extraction.raw_structured_output.items[index]?.[field.key], invoice.status)}</small></label>)}</div></div>)}</div>
+      {extraction.validation.errors.map(value => <div className="invoice-validation-error" key={value}>{formatCode(value)}</div>)}{extraction.validation.warnings.map(value => <div className="invoice-warning" key={value}>{formatCode(value)}</div>)}{extraction.validation.differences.length > 0 && <div className="invoice-diff-panel"><b>Reconciliation differences · review required</b>{extraction.validation.differences.map(diff => <p key={diff.field}>{formatCode(diff.field)}: extracted {diff.extracted_value ?? 'missing'}, calculated {diff.calculated_value}, difference {diff.difference}</p>)}</div>}{invoice.extraction_history.length > 1 && <details className="invoice-version-history"><summary>Earlier extraction versions ({invoice.extraction_history.length - 1})</summary>{invoice.extraction_history.slice(1).map(version => <div key={version.extraction_id}><b>Version {version.extraction_version} · {version.provider} · {new Date(version.created_at).toLocaleString()}</b><pre>{JSON.stringify(version.raw_structured_output, null, 2)}</pre></div>)}</details>}
+      <div className="invoice-review-actions">{invoice.status === 'REVIEW_REQUIRED' && <><button className="outline-button" disabled={busy} onClick={() => void action('save')}>Save merchant corrections</button><button className="primary-button" disabled={busy || !extraction.reviewed_output} onClick={() => void action('confirm')}>Confirm invoice</button><button className="text-button revoke-button" disabled={busy} onClick={() => void action('reject')}>Reject invoice</button></>}{invoice.status === 'CONFIRMED' && <div className="invoice-confirmed">Merchant confirmed {invoice.confirmed_at ? new Date(invoice.confirmed_at).toLocaleString() : ''}. Confirmed values are recorded separately from extraction output.</div>}{invoice.status === 'REJECTED' && <div className="invoice-warning">Invoice rejected. Historical extraction remains available.</div>}</div></>}
+    </section>}
+  </div>
+}
+
+function emptyLine(): InvoiceLine { return { description: null, product_code_or_hsn: null, quantity: null, unit: null, unit_price: null, taxable_amount: null, gst_rate: null, gst_amount: null, line_total: null, product_category: null, confidence: null } }
+function originLabel(value: string | null | undefined, extracted: string | null | undefined, status: Invoice['status']) { if (status === 'CONFIRMED') return 'Merchant confirmed'; if (value === extracted) return extracted == null ? 'No AI value · check the original' : 'AI extracted'; return `Merchant edited · AI extracted: ${extracted ?? 'not provided'}` }
+function formatCode(code: string) { return code.toLowerCase().replace(/_/g, ' ').replace(/\b\w/g, (x: string) => x.toUpperCase()) }
