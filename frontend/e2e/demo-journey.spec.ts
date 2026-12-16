@@ -45,7 +45,7 @@ async function navigateTo(page: Page, testInfo: TestInfo, navName: string) {
   if (testInfo.project.name !== 'desktop') {
     await page.getByRole('button', { name: 'Open navigation' }).click()
   }
-  await page.getByRole('button', { name: navName, exact: true }).click()
+  await page.getByRole('complementary').getByRole('button', { name: navName, exact: true }).click()
 }
 
 test('complete 8-step end-to-end merchant demo journey', async ({ page }, testInfo) => {
@@ -297,7 +297,7 @@ test('complete 8-step end-to-end merchant demo journey', async ({ page }, testIn
   await page.getByLabel('Phone').fill('9000000801')
   await page.getByRole('button', { name: 'Create merchant profile' }).click()
   await expect(page.getByRole('heading', { name: 'Welcome, Asha' })).toBeVisible()
-  await expect(page.getByText('DEMO / SIMULATED / NON-BINDING', { exact: true })).toBeVisible()
+  await expect(page.getByText('DEMO / SIMULATED / NON-BINDING', { exact: true }).first()).toBeVisible()
 
   // Grant all 4 consents
   await navigateTo(page, testInfo, 'Consent preferences')
