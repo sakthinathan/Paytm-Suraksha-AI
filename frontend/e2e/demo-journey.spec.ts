@@ -311,7 +311,7 @@ test('complete 8-step end-to-end merchant demo journey', async ({ page }, testIn
   await page.getByRole('button', { name: 'Generate synthetic event' }).click()
   await expect(page.getByRole('button', { name: 'Evaluate for restocking' })).toBeVisible()
   await page.getByRole('button', { name: 'Evaluate for restocking' }).click()
-  await expect(page.getByText('POTENTIAL RESTOCKING')).toBeVisible()
+  await expect(page.getByText('Potential Restocking', { exact: true })).toBeVisible()
 
   // 4. Invoice upload, extraction, and confirmation
   await navigateTo(page, testInfo, 'Upload invoice')
