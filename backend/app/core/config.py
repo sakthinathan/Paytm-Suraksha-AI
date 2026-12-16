@@ -77,7 +77,7 @@ class Settings(BaseSettings):
             )
         if self.dev_auth_enabled and self.app_env.lower() != "development":
             raise ValueError("DEV_AUTH_ENABLED is permitted only when APP_ENV=development")
-        if environment == "production":
+        if environment in {"staging", "production"}:
             supabase = urlsplit(self.supabase_url)
             if (
                 supabase.scheme != "https"
@@ -85,13 +85,13 @@ class Settings(BaseSettings):
                 or supabase.username
                 or supabase.password
             ):
-                raise ValueError("A HTTPS SUPABASE_URL is required in production")
+                raise ValueError(f"A HTTPS SUPABASE_URL is required in {environment}")
             if not self.sqlalchemy_database_url.startswith("postgresql+"):
-                raise ValueError("A PostgreSQL DATABASE_URL is required in production")
+                raise ValueError(f"A PostgreSQL DATABASE_URL is required in {environment}")
             if not self.cors_origin_list or any(
                 not _is_https_origin(origin) for origin in self.cors_origin_list
             ):
-                raise ValueError("Production CORS_ORIGINS must contain explicit HTTPS origins")
+                raise ValueError(f"{environment.capitalize()} CORS_ORIGINS must contain explicit HTTPS origins")
         if self.invoice_storage_provider == "local" and self.app_env.lower() not in {
             "development",
             "test",
