@@ -1,4 +1,4 @@
-import type { ConsentRecord, ConsentType, CurrentConsent, EventSummary, EventType, Invoice, InvoiceData, InvoiceExtraction, Merchant, MerchantCreate, MerchantUpdate, PaymentCategory, PaymentEvent, RiskEvent } from '../types/merchant'
+import type { ConsentRecord, ConsentType, CurrentConsent, EligibilityDecision, EligibilityRequest, EventSummary, EventType, InsuranceProduct, Invoice, InvoiceData, InvoiceExtraction, Merchant, MerchantCreate, MerchantUpdate, PaymentCategory, PaymentEvent, QuotePreview, RestockingSignal, RiskEvent } from '../types/merchant'
 
 const baseUrl = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000'
 
@@ -35,6 +35,15 @@ export const getEvent = (token: string, eventId: string) => request<PaymentEvent
 export const getRiskEvents = (token: string) => request<RiskEvent[]>('/api/v1/risk-events', token)
 export const getRiskEvent = (token: string, riskId: string) => request<RiskEvent>(`/api/v1/risk-events/${riskId}`, token)
 export const getEventSummary = (token: string) => request<EventSummary>('/api/v1/events/summary', token)
+export const getInsuranceProducts = (token: string) => request<InsuranceProduct[]>('/api/v1/insurance/products', token)
+export const getInsuranceProduct = (token: string, productId: string) => request<InsuranceProduct>(`/api/v1/insurance/products/${productId}`, token)
+export const getInsuranceSignals = (token: string) => request<RestockingSignal[]>('/api/v1/insurance/signals', token)
+export const evaluateInsuranceEligibility = (token: string, payload: EligibilityRequest, key = crypto.randomUUID()) => request<EligibilityDecision>('/api/v1/insurance/eligibility/evaluate', token, { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify(payload) })
+export const previewInsuranceQuote = (token: string, payload: EligibilityRequest, key: string = crypto.randomUUID()) => request<QuotePreview>('/api/v1/insurance/quotes/preview', token, { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify(payload) })
+export const getInsuranceQuotes = (token: string) => request<QuotePreview[]>('/api/v1/insurance/quotes', token)
+export const getInsuranceQuote = (token: string, quoteId: string) => request<QuotePreview>(`/api/v1/insurance/quotes/${quoteId}`, token)
+export const saveInsuranceQuote = (token: string, quoteId: string) => request<QuotePreview>(`/api/v1/insurance/quotes/${quoteId}/save`, token, { method: 'POST' })
+export const dismissInsuranceQuote = (token: string, quoteId: string) => request<QuotePreview>(`/api/v1/insurance/quotes/${quoteId}/dismiss`, token, { method: 'POST', body: JSON.stringify({}) })
 
 export function uploadInvoice(token: string, file: File, onProgress: (progress: number) => void = () => {}) {
   return new Promise<{ invoice: Invoice; duplicate: boolean }>((resolve, reject) => {

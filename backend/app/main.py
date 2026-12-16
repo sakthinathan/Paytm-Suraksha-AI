@@ -7,6 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.consents import router as consents_router
 from app.api.events import router as events_router
+from app.api.insurance import router as insurance_router
 from app.api.invoices import router as invoices_router
 from app.api.merchants import router as merchants_router
 from app.core.config import get_settings
@@ -33,6 +34,7 @@ app.include_router(merchants_router)
 app.include_router(consents_router)
 app.include_router(events_router)
 app.include_router(invoices_router)
+app.include_router(insurance_router)
 
 
 @app.get("/health", tags=["health"])

@@ -1,0 +1,656 @@
+import uuid
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import jwt
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import sessionmaker
+
+from app.core import auth
+from app.core.config import Settings
+from app.core.database import Base, get_db
+from app.main import app
+from app.models import (
+    AuditLog,
+    EligibilityRuleVersion,
+    InsuranceProduct,
+    InsuranceProductVersion,
+    Invoice,
+    InvoiceExtraction,
+    PaymentEvent,
+    QuotePreview,
+    RiskEvent,
+)
+from app.schemas.invoices import InvoiceDocumentData, InvoiceHeader, InvoiceLineItem
+from app.services.eligibility.pricing import calculate_indicative_premium
+
+SECRET = "task-005-insurance-test-secret-key-long-32"
+ISSUER = "https://insurance-test.supabase.co/auth/v1"
+PRODUCT_ID = uuid.UUID("00000000-0000-4000-8000-000000000601")
+TRANSIT_PRODUCT_ID = uuid.UUID("00000000-0000-4000-8000-000000000602")
+
+
+def auth_headers(user_id: uuid.UUID) -> dict[str, str]:
+    now = datetime.now(UTC)
+    token = jwt.encode(
+        {
+            "sub": str(user_id),
+            "aud": "authenticated",
+            "iss": ISSUER,
+            "iat": now - timedelta(minutes=1),
+            "exp": now + timedelta(minutes=20),
+        },
+        SECRET,
+        algorithm="HS256",
+    )
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def insurance_api(tmp_path, monkeypatch):
+    settings = Settings(
+        app_env="test",
+        supabase_url=ISSUER.removesuffix("/auth/v1"),
+        supabase_jwt_secret=SECRET,
+        invoice_storage_provider="local",
+        invoice_local_storage_dir=str(tmp_path / "private"),
+    )
+    engine = create_engine(f"sqlite:///{tmp_path / 'insurance.db'}")
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+
+    def override_db():
+        db = factory()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    monkeypatch.setattr(auth, "get_settings", lambda: settings)
+    app.dependency_overrides[get_db] = override_db
+    _seed_catalogue(factory)
+    with TestClient(app) as client:
+        yield client, factory
+    app.dependency_overrides.clear()
+    engine.dispose()
+
+
+def _seed_catalogue(factory):
+    now = datetime.now(UTC)
+    config = {
+        "currencies": ["INR"],
+        "purchase_categories": ["inventory_restock", "inventory_purchase"],
+        "max_invoice_age_days": 120,
+        "required_fields": [
+            "supplier_name",
+            "invoice_number",
+            "invoice_date",
+            "currency",
+            "purchase_category",
+            "total_amount",
+        ],
+        "requires_restocking_signal": False,
+    }
+    pricing = {
+        "calculation_version": "indicative-test-v1",
+        "currency": "INR",
+        "base_rate_bps": 100,
+        "category_adjustment_bps": {"inventory_restock": 0, "inventory_purchase": 10},
+        "minimum_premium": "50.00",
+        "maximum_premium": "5000.00",
+        "taxes": [],
+    }
+    db = factory()
+    for product_id, version_id, code, name, requires_signal in [
+        (PRODUCT_ID, uuid.uuid4(), "TEST-STOCK", "Test Stock", False),
+        (TRANSIT_PRODUCT_ID, uuid.uuid4(), "TEST-TRANSIT", "Test Transit", True),
+    ]:
+        product_config = {**config, "requires_restocking_signal": requires_signal}
+        product = InsuranceProduct(id=product_id, product_code=code, active=True)
+        version = InsuranceProductVersion(
+            id=version_id,
+            product_id=product_id,
+            version="1.0",
+            name=name,
+            description="Illustrative test product",
+            category="test",
+            demo_status="ILLUSTRATIVE",
+            coverage_description="Demo only",
+            covered_risks=["Demo risk"],
+            exclusions=["Demo exclusion"],
+            sum_insured_min=Decimal("1000.00"),
+            sum_insured_max=Decimal("500000.00"),
+            deductible=Decimal("500.00"),
+            eligibility_configuration=product_config,
+            premium_configuration=pricing,
+            effective_from=now - timedelta(days=1),
+            effective_until=None,
+            active=True,
+        )
+        db.add_all(
+            [
+                product,
+                version,
+                EligibilityRuleVersion(
+                    product_version_id=version_id,
+                    rule_version="elig-test-v1",
+                    configuration=product_config,
+                    active=True,
+                ),
+            ]
+        )
+    db.commit()
+    db.close()
+
+
+def create_merchant(client: TestClient, user_id: uuid.UUID, phone: str = "9876543201") -> uuid.UUID:
+    response = client.post(
+        "/api/v1/auth/profile",
+        headers=auth_headers(user_id),
+        json={
+            "owner_name": "Asha Rao",
+            "business_name": "Asha Stores",
+            "business_type": "retail",
+            "phone": phone,
+            "preferred_language": "en",
+        },
+    )
+    assert response.status_code == 201, response.text
+    return uuid.UUID(response.json()["id"])
+
+
+def grant(client: TestClient, user_id: uuid.UUID, kind: str) -> None:
+    response = client.post(
+        "/api/v1/consents",
+        headers=auth_headers(user_id),
+        json={"consent_type": kind, "consent_text_version": "v1"},
+    )
+    assert response.status_code == 201, response.text
+
+
+def grant_quote_consents(client: TestClient, user_id: uuid.UUID) -> None:
+    grant(client, user_id, "insurance_offer_notifications")
+    grant(client, user_id, "invoice_processing")
+
+
+def seed_invoice(
+    factory, merchant_id: uuid.UUID, *, status="CONFIRMED", currency="INR"
+) -> uuid.UUID:
+    invoice_id, extraction_id = uuid.uuid4(), uuid.uuid4()
+    confirmed_at = datetime.now(UTC)
+    today = datetime.now(UTC).date()
+    data = InvoiceDocumentData(
+        header=InvoiceHeader(
+            supplier_name="Asha Wholesale",
+            supplier_gstin=None,
+            invoice_number="INV-005",
+            invoice_date=today - timedelta(days=4),
+            merchant_name="Asha Stores",
+            merchant_gstin=None,
+            currency=currency,
+            subtotal=Decimal("100000.00"),
+            taxable_amount=Decimal("100000.00"),
+            cgst=Decimal("9000.00"),
+            sgst=Decimal("9000.00"),
+            igst=Decimal("0.00"),
+            other_charges=Decimal("0.00"),
+            total_amount=Decimal("118000.00"),
+            purchase_category="inventory_restock",
+        ),
+        items=[
+            InvoiceLineItem(
+                description="Packaged stock",
+                quantity=Decimal(100),
+                unit_price=Decimal(1000),
+                line_total=Decimal(118000),
+            )
+        ],
+    )
+    db = factory()
+    db.add(
+        Invoice(
+            id=invoice_id,
+            merchant_id=merchant_id,
+            original_filename="confirmed.pdf",
+            storage_provider="local",
+            storage_path=f"{merchant_id}/{invoice_id}.pdf",
+            content_type="application/pdf",
+            file_size=64,
+            file_sha256=uuid.uuid4().hex,
+            status=status,
+            confirmed_header=data.header.model_dump(mode="json") if status == "CONFIRMED" else None,
+            uploaded_at=confirmed_at,
+            processed_at=confirmed_at,
+            confirmed_at=confirmed_at if status == "CONFIRMED" else None,
+        )
+    )
+    db.add(
+        InvoiceExtraction(
+            id=extraction_id,
+            invoice_id=invoice_id,
+            extraction_version=1,
+            processing_key=None,
+            provider="MOCK_PROVIDER",
+            model="test",
+            raw_structured_output=data.model_dump(mode="json"),
+            reviewed_output=data.model_dump(mode="json"),
+            overall_confidence=None,
+            field_confidence={},
+            provider_warnings=[],
+            extraction_status="COMPLETED",
+            validation_status="VALID",
+            validation_errors=[],
+            validation_warnings=[],
+            reconciliation_differences=[],
+        )
+    )
+    db.commit()
+    db.close()
+    return invoice_id
+
+
+def request_payload(invoice_id, product_id=PRODUCT_ID, amount="10000.00", risk_event_id=None):
+    return {
+        "product_id": str(product_id),
+        "invoice_id": str(invoice_id),
+        "sum_insured": amount,
+        "risk_event_id": str(risk_event_id) if risk_event_id else None,
+    }
+
+
+def test_catalogue_is_authenticated_seeded_and_audited(insurance_api):
+    client, factory = insurance_api
+    assert client.get("/api/v1/insurance/products").status_code == 401
+    user_id = uuid.uuid4()
+    merchant_id = create_merchant(client, user_id)
+    response = client.get("/api/v1/insurance/products", headers=auth_headers(user_id))
+    assert response.status_code == 200
+    assert len(response.json()) == 2
+    assert all(item["demo_status"] == "ILLUSTRATIVE" for item in response.json())
+    db = factory()
+    assert db.scalar(
+        select(AuditLog).where(
+            AuditLog.merchant_id == merchant_id, AuditLog.action == "insurance.catalogue_read"
+        )
+    )
+    db.close()
+
+
+def test_eligibility_requires_both_consents_and_revocation_blocks_reuse(insurance_api):
+    client, factory = insurance_api
+    user_id = uuid.uuid4()
+    merchant_id = create_merchant(client, user_id)
+    invoice_id = seed_invoice(factory, merchant_id)
+    path = "/api/v1/insurance/eligibility/evaluate"
+    headers = {**auth_headers(user_id), "Idempotency-Key": "eligibility-001"}
+    blocked = client.post(path, headers=headers, json=request_payload(invoice_id))
+    assert blocked.status_code == 403
+    assert set(blocked.json()["detail"]["required_consents"]) == {
+        "invoice_processing",
+        "insurance_offer_notifications",
+    }
+    grant_quote_consents(client, user_id)
+    allowed = client.post(path, headers=headers, json=request_payload(invoice_id))
+    assert allowed.status_code == 200, allowed.text
+    assert allowed.json()["status"] == "ELIGIBLE"
+    assert allowed.json()["premium"]["final_indicative_premium"] == "100.00"
+    consent = client.get("/api/v1/consents/me", headers=auth_headers(user_id)).json()
+    invoice_consent = next(
+        x["current_record"]["id"] for x in consent if x["consent_type"] == "invoice_processing"
+    )
+    assert (
+        client.post(
+            f"/api/v1/consents/{invoice_consent}/revoke", headers=auth_headers(user_id)
+        ).status_code
+        == 200
+    )
+    blocked_again = client.post(path, headers=headers, json=request_payload(invoice_id))
+    assert blocked_again.status_code == 403
+
+
+def test_unconfirmed_invoice_currency_and_sum_insured_limits_are_rejected(insurance_api):
+    client, factory = insurance_api
+    user_id = uuid.uuid4()
+    merchant_id = create_merchant(client, user_id)
+    grant_quote_consents(client, user_id)
+    unconfirmed_id = seed_invoice(factory, merchant_id, status="REVIEW_REQUIRED")
+    response = client.post(
+        "/api/v1/insurance/eligibility/evaluate",
+        headers={**auth_headers(user_id), "Idempotency-Key": "unconfirmed-01"},
+        json=request_payload(unconfirmed_id),
+    )
+    assert response.status_code == 200
+    assert response.json()["status"] == "NOT_ELIGIBLE"
+    assert "INVOICE_NOT_CONFIRMED" in {item["code"] for item in response.json()["reasons"]}
+    foreign_currency = seed_invoice(factory, merchant_id, currency="USD")
+    response = client.post(
+        "/api/v1/insurance/eligibility/evaluate",
+        headers={**auth_headers(user_id), "Idempotency-Key": "currency-0001"},
+        json=request_payload(foreign_currency),
+    )
+    assert response.status_code == 200
+    assert "CURRENCY_UNSUPPORTED" in {item["code"] for item in response.json()["reasons"]}
+    out_of_range = client.post(
+        "/api/v1/insurance/eligibility/evaluate",
+        headers={**auth_headers(user_id), "Idempotency-Key": "limit-check-01"},
+        json=request_payload(foreign_currency, amount="500.00"),
+    )
+    assert out_of_range.status_code == 200
+    assert "SUM_INSURED_OUT_OF_RANGE" in {item["code"] for item in out_of_range.json()["reasons"]}
+    zero_amount = client.post(
+        "/api/v1/insurance/eligibility/evaluate",
+        headers={**auth_headers(user_id), "Idempotency-Key": "zero-sum-insured"},
+        json=request_payload(foreign_currency, amount="0.00"),
+    )
+    assert zero_amount.status_code == 200
+    assert "SUM_INSURED_INVALID" in {item["code"] for item in zero_amount.json()["reasons"]}
+
+
+def test_missing_confirmed_invoice_field_is_explicitly_ineligible(insurance_api):
+    client, factory = insurance_api
+    user_id = uuid.uuid4()
+    merchant_id = create_merchant(client, user_id)
+    grant_quote_consents(client, user_id)
+    invoice_id = seed_invoice(factory, merchant_id)
+    db = factory()
+    invoice = db.get(Invoice, invoice_id)
+    extraction = db.scalar(
+        select(InvoiceExtraction).where(InvoiceExtraction.invoice_id == invoice_id)
+    )
+    invoice.confirmed_header = {**invoice.confirmed_header, "supplier_name": "   "}
+    extraction.reviewed_output = {
+        **extraction.reviewed_output,
+        "header": {**extraction.reviewed_output["header"], "supplier_name": "   "},
+    }
+    db.commit()
+    db.close()
+    response = client.post(
+        "/api/v1/insurance/eligibility/evaluate",
+        headers={**auth_headers(user_id), "Idempotency-Key": "missing-supplier-name"},
+        json=request_payload(invoice_id),
+    )
+    assert response.status_code == 200
+    assert response.json()["status"] == "NOT_ELIGIBLE"
+    assert "INVOICE_FIELD_MISSING" in {item["code"] for item in response.json()["reasons"]}
+
+
+def test_signal_required_product_returns_needs_review_until_valid_event_linked(insurance_api):
+    client, factory = insurance_api
+    user_id = uuid.uuid4()
+    merchant_id = create_merchant(client, user_id)
+    grant_quote_consents(client, user_id)
+    invoice_id = seed_invoice(factory, merchant_id)
+    response = client.post(
+        "/api/v1/insurance/eligibility/evaluate",
+        headers={**auth_headers(user_id), "Idempotency-Key": "transit-review-001"},
+        json=request_payload(invoice_id, TRANSIT_PRODUCT_ID, "10000.00"),
+    )
+    assert response.status_code == 200
+    assert response.json()["status"] == "NEEDS_REVIEW"
+    assert response.json()["premium"] is None
+
+
+def test_event_data_requires_both_consents_and_qualifying_signal_enables_transit(insurance_api):
+    client, factory = insurance_api
+    user_id = uuid.uuid4()
+    merchant_id = create_merchant(client, user_id)
+    grant_quote_consents(client, user_id)
+    invoice_id = seed_invoice(factory, merchant_id)
+    event_id, risk_id = uuid.uuid4(), uuid.uuid4()
+    db = factory()
+    db.add(
+        PaymentEvent(
+            id=event_id,
+            merchant_id=merchant_id,
+            event_type="supplier_payment",
+            amount=Decimal("12000.00"),
+            currency="INR",
+            category="inventory_restock",
+            merchant_reference="demo-order",
+            event_time=datetime.now(UTC),
+            source="SIMULATOR",
+            description=None,
+            idempotency_key="event-task005-01",
+            event_fingerprint=uuid.uuid4().hex,
+        )
+    )
+    db.add(
+        RiskEvent(
+            id=risk_id,
+            merchant_id=merchant_id,
+            payment_event_id=event_id,
+            decision="POTENTIAL_RESTOCKING",
+            eligible=True,
+            reason_codes=["DEMO_RULE_MATCH"],
+            suppression_reason=None,
+            rule_version="demo-v1",
+            rule_configuration={"demo": True},
+            evaluated_at=datetime.now(UTC),
+        )
+    )
+    db.commit()
+    db.close()
+    payload = request_payload(invoice_id, TRANSIT_PRODUCT_ID, "10000.00", risk_id)
+    blocked = client.post(
+        "/api/v1/insurance/eligibility/evaluate",
+        headers={**auth_headers(user_id), "Idempotency-Key": "transit-event-blocked"},
+        json=payload,
+    )
+    assert blocked.status_code == 403
+    assert set(blocked.json()["detail"]["required_consents"]) == {
+        "payment_event_processing",
+        "restocking_detection",
+    }
+    grant(client, user_id, "payment_event_processing")
+    grant(client, user_id, "restocking_detection")
+    signals = client.get("/api/v1/insurance/signals", headers=auth_headers(user_id))
+    assert signals.status_code == 200 and signals.json()[0]["risk_event_id"] == str(risk_id)
+    result = client.post(
+        "/api/v1/insurance/eligibility/evaluate",
+        headers={**auth_headers(user_id), "Idempotency-Key": "transit-event-allowed"},
+        json=payload,
+    )
+    assert result.status_code == 200, result.text
+    assert result.json()["status"] == "ELIGIBLE"
+
+
+def test_inactive_product_is_rejected_and_saved_quote_survives_new_product_version(insurance_api):
+    client, factory = insurance_api
+    user_id = uuid.uuid4()
+    merchant_id = create_merchant(client, user_id)
+    grant_quote_consents(client, user_id)
+    invoice_id = seed_invoice(factory, merchant_id)
+    first = client.post(
+        "/api/v1/insurance/quotes/preview",
+        headers={**auth_headers(user_id), "Idempotency-Key": "snapshot-version-one"},
+        json=request_payload(invoice_id),
+    )
+    assert first.status_code == 201, first.text
+    db = factory()
+    stored_product = db.get(InsuranceProduct, PRODUCT_ID)
+    stored_product.active = False
+    db.commit()
+    db.close()
+    inactive = client.post(
+        "/api/v1/insurance/eligibility/evaluate",
+        headers={**auth_headers(user_id), "Idempotency-Key": "product-inactive-01"},
+        json=request_payload(invoice_id),
+    )
+    assert inactive.status_code == 200
+    assert inactive.json()["status"] == "NOT_ELIGIBLE"
+    assert "PRODUCT_NOT_CURRENT" in {item["code"] for item in inactive.json()["reasons"]}
+    db = factory()
+    stored_product = db.get(InsuranceProduct, PRODUCT_ID)
+    stored_product.active = True
+    previous = db.scalar(
+        select(InsuranceProductVersion).where(InsuranceProductVersion.product_id == PRODUCT_ID)
+    )
+    previous.active = False
+    new_id = uuid.uuid4()
+    config = previous.eligibility_configuration
+    db.add(
+        InsuranceProductVersion(
+            id=new_id,
+            product_id=PRODUCT_ID,
+            version="2.0",
+            name="Test Stock Updated",
+            description="Updated demo version",
+            category=previous.category,
+            demo_status="ILLUSTRATIVE",
+            coverage_description="Updated illustrative demo coverage.",
+            covered_risks=["Updated demo risk"],
+            exclusions=["Updated demo exclusion"],
+            sum_insured_min=previous.sum_insured_min,
+            sum_insured_max=previous.sum_insured_max,
+            deductible=previous.deductible,
+            eligibility_configuration=config,
+            premium_configuration=previous.premium_configuration,
+            effective_from=datetime.now(UTC),
+            effective_until=None,
+            active=True,
+        )
+    )
+    db.add(
+        EligibilityRuleVersion(
+            product_version_id=new_id,
+            rule_version="elig-test-v2",
+            configuration=config,
+            active=True,
+        )
+    )
+    db.commit()
+    db.close()
+    second = client.post(
+        "/api/v1/insurance/quotes/preview",
+        headers={**auth_headers(user_id), "Idempotency-Key": "snapshot-version-two"},
+        json=request_payload(invoice_id),
+    )
+    assert second.status_code == 201, second.text
+    assert first.json()["product"]["version"] == "1.0"
+    assert second.json()["product"]["version"] == "2.0"
+    old = client.get(
+        f"/api/v1/insurance/quotes/{first.json()['quote_id']}", headers=auth_headers(user_id)
+    )
+    assert old.status_code == 200 and old.json()["product"]["version"] == "1.0"
+
+
+def test_quote_snapshot_idempotency_history_ownership_and_dismissal(insurance_api):
+    client, factory = insurance_api
+    owner_id, other_id = uuid.uuid4(), uuid.uuid4()
+    merchant_id = create_merchant(client, owner_id, "9876543202")
+    other_merchant_id = create_merchant(client, other_id, "9876543203")
+    grant_quote_consents(client, owner_id)
+    grant_quote_consents(client, other_id)
+    invoice_id = seed_invoice(factory, merchant_id)
+    path = "/api/v1/insurance/quotes/preview"
+    payload = request_payload(invoice_id)
+    headers = {**auth_headers(owner_id), "Idempotency-Key": "quote-preview-001"}
+    created = client.post(path, headers=headers, json=payload)
+    assert created.status_code == 201, created.text
+    quote = created.json()
+    assert quote["status"] == "PREVIEWED"
+    assert quote["product"]["version"] == "1.0"
+    assert quote["invoice"]["invoice_version"] == 1
+    assert quote["premium"]["calculation_version"] == "indicative-test-v1"
+    repeated = client.post(path, headers=headers, json=payload)
+    assert repeated.status_code == 201
+    assert repeated.json()["quote_id"] == quote["quote_id"]
+    conflict = client.post(
+        path, headers=headers, json=request_payload(invoice_id, amount="15000.00")
+    )
+    assert conflict.status_code == 409
+    quote_id = quote["quote_id"]
+    assert (
+        client.get(
+            f"/api/v1/insurance/quotes/{quote_id}", headers=auth_headers(other_id)
+        ).status_code
+        == 404
+    )
+    other_history = client.get("/api/v1/insurance/quotes", headers=auth_headers(other_id))
+    assert other_history.status_code == 200 and other_history.json() == []
+    db = factory()
+    assert db.scalar(
+        select(AuditLog).where(
+            AuditLog.merchant_id == other_merchant_id,
+            AuditLog.action == "insurance.access_denied",
+        )
+    )
+    db.close()
+    saved = client.post(f"/api/v1/insurance/quotes/{quote_id}/save", headers=auth_headers(owner_id))
+    assert saved.status_code == 200 and saved.json()["status"] == "SAVED"
+    history = client.get("/api/v1/insurance/quotes", headers=auth_headers(owner_id))
+    assert history.status_code == 200 and len(history.json()) == 1
+    dismissed = client.post(
+        f"/api/v1/insurance/quotes/{quote_id}/dismiss", headers=auth_headers(owner_id), json={}
+    )
+    assert dismissed.status_code == 200 and dismissed.json()["status"] == "DISMISSED"
+    assert (
+        client.post(
+            f"/api/v1/insurance/quotes/{quote_id}/save", headers=auth_headers(owner_id)
+        ).status_code
+        == 409
+    )
+    db = factory()
+    stored = db.get(QuotePreview, uuid.UUID(quote_id))
+    assert stored.product_snapshot["version"] == "1.0"
+    assert stored.invoice_snapshot["invoice_version"] == 1
+    actions = db.scalars(select(AuditLog.action).where(AuditLog.merchant_id == merchant_id)).all()
+    assert "insurance.quote_preview_created" in actions
+    assert "insurance.quote_saved" in actions
+    assert "insurance.quote_dismissed" in actions
+    db.close()
+
+
+def test_premium_uses_decimal_half_up_minimum_maximum_and_invalid_checks():
+    config = {
+        "calculation_version": "test-v1",
+        "currency": "INR",
+        "base_rate_bps": 101,
+        "category_adjustment_bps": {"inventory_restock": 0},
+        "minimum_premium": "50.00",
+        "maximum_premium": "100.00",
+        "taxes": [{"name": "Demo tax", "rate_bps": 1800}],
+    }
+    rounded = calculate_indicative_premium(
+        sum_insured=Decimal("1234.56"), category="inventory_restock", configuration=config
+    )
+    assert rounded.base_premium_before_limits == Decimal("12.47")
+    assert rounded.base_premium == Decimal("50.00")
+    assert rounded.tax_breakdown[0].amount == Decimal("9.00")
+    assert rounded.final_indicative_premium == Decimal("59.00")
+    assert rounded.limit_adjustment == "MINIMUM_PREMIUM_APPLIED"
+    maximum = calculate_indicative_premium(
+        sum_insured=Decimal("500000.00"), category="inventory_restock", configuration=config
+    )
+    assert maximum.base_premium == Decimal("100.00")
+    assert maximum.limit_adjustment == "MAXIMUM_PREMIUM_APPLIED"
+    exact_boundary = calculate_indicative_premium(
+        sum_insured=Decimal("5000.00"),
+        category="inventory_restock",
+        configuration={**config, "minimum_premium": "0.00", "maximum_premium": "1000.00"},
+    )
+    assert exact_boundary.base_premium == Decimal("50.50")
+    half_up = calculate_indicative_premium(
+        sum_insured=Decimal("500.50"),
+        category="inventory_restock",
+        configuration={**config, "minimum_premium": "0.00", "maximum_premium": "1000.00"},
+    )
+    assert half_up.base_premium_before_limits == Decimal("5.06")
+    with pytest.raises(ValueError):
+        calculate_indicative_premium(
+            sum_insured=Decimal(0), category="inventory_restock", configuration=config
+        )
+    with pytest.raises(ValueError):
+        calculate_indicative_premium(
+            sum_insured=Decimal(10),
+            category="inventory_restock",
+            configuration={**config, "maximum_premium": "-1"},
+        )
+    with pytest.raises(ValueError):
+        calculate_indicative_premium(
+            sum_insured=Decimal("5000.00"),
+            category="inventory_restock",
+            configuration={**config, "base_rate_bps": "1.5"},
+        )

@@ -11,9 +11,14 @@ erDiagram
   INVOICES ||--o{ INVOICE_EXTRACTIONS : extracts
   INVOICES ||--o{ INVOICE_ITEMS : contains
   INVOICE_EXTRACTIONS ||--o{ INVOICE_ITEMS : versions
-  INSURANCE_PRODUCTS ||--o{ PREMIUM_RULES : future
-  MERCHANTS ||--o{ INSURANCE_OFFERS : future
-  INSURANCE_OFFERS ||--o| POLICIES : future
+  INSURANCE_PRODUCTS ||--o{ INSURANCE_PRODUCT_VERSIONS : versions
+  INSURANCE_PRODUCT_VERSIONS ||--o{ ELIGIBILITY_RULE_VERSIONS : governed_by
+  MERCHANTS ||--o{ QUOTE_DECISIONS : evaluates
+  INSURANCE_PRODUCTS ||--o{ QUOTE_DECISIONS : selected
+  INVOICES ||--o{ QUOTE_DECISIONS : source
+  RISK_EVENTS o|--o{ QUOTE_DECISIONS : optional_signal
+  QUOTE_DECISIONS ||--o{ QUOTE_PREVIEWS : snapshots
+  MERCHANTS ||--o{ QUOTE_PREVIEWS : owns
 ```
 
 ## Implemented tables
@@ -30,9 +35,19 @@ UUID primary key; merchant FK with cascade; constrained consent type/status; ser
 
 UUID primary key; merchant FK; actor Supabase UUID; action, entity type/id, safe details JSON and timestamp. Consent grant/revoke write audit rows within the same transaction. Index by merchant and time.
 
-## Future tables
+## Task 005 implemented tables (migration 0005)
 
-Insurance products, premium rules, offers and policies remain future phases. Existing event and invoice services call `assert_active_consent` for the relevant type before processing.
+`insurance_products`: stable UUID and unique product code, active flag and timestamps.
+
+`insurance_product_versions`: immutable product version, descriptive/coverage text, covered risks and exclusions JSON, illustrative sum-insured limits and deductible, eligibility and premium configuration JSON, effective start/end, active flag and timestamps. Version uniqueness is scoped to a product. Seeded rates and terms are fictional demo values.
+
+`eligibility_rule_versions`: product-version FK, unique rule version per product version, immutable JSON configuration, active flag and timestamp.
+
+`quote_decisions`: merchant, product/product version, source invoice and nullable confirmed extraction version, optional risk-event FK, structured eligibility status/reasons, product/rule/calculation version labels, requested sum insured, premium breakdown JSON, immutable decision snapshot, merchant-scoped idempotency key and creation time. A decision is recorded for each deterministic evaluation, including ineligible/review outcomes.
+
+`quote_previews`: merchant FK, decision FK, product/invoice/eligibility/premium JSON snapshots, rule/calculation versions, status (`PREVIEWED`, `SAVED`, `DISMISSED`), idempotency key, seven-day expiry, dismissal time and timestamps. Snapshots preserve the values used even if catalogue configuration changes later. No policy, payment or checkout tables are added.
+
+The catalogue is authenticated; invoice-based eligibility and quote history require active invoice-processing and insurance-notification consents. Event details are queried only with both event consents. Service queries enforce merchant ownership; cross-owner resources return 404 and are audited.
 
 ## Access strategy and portability
 

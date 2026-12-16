@@ -2,7 +2,7 @@
 
 ## Purpose and scope
 
-Paytm Suraksha AI is a hackathon prototype for a merchant-authorised, moment-of-need stock/transit protection journey. It is not an official Paytm product, a live insurance distribution platform, or a real insurer integration. Phase 1 supplied the Vite/React shell and FastAPI/persistence foundation. Task 002 adds Supabase identity, merchant-scoped authorization, consent and audit history. Payment-event processing and insurance offers remain out of scope.
+Paytm Suraksha AI is a hackathon prototype for a merchant-authorised, moment-of-need stock/transit protection journey. It is not an official Paytm product, a live insurance distribution platform, or a real insurer integration. Phase 1 supplied the Vite/React shell and FastAPI/persistence foundation. Task 002 adds Supabase identity, merchant-scoped authorization, consent and audit history. Task 005 adds an illustrative database catalogue and non-binding quote previews; real insurance offers remain out of scope.
 
 ## System context
 
@@ -25,7 +25,7 @@ The browser uses Supabase Auth for email/password registration, login, refresh a
 - `api.consents` and `services.consent_service`: grant, current state, history, revocation, re-consent and enforcement helper.
 - `models.consent.AuditLog`: append-only action records for consent grant/revoke.
 
-Existing service boundaries for invoice processing, deterministic eligibility/pricing, approved-content explanations, offers, mock policy and analytics remain future phases.
+Task 004 added the private invoice workflow. Task 005 adds a database-managed illustrative insurance catalogue, deterministic eligibility and indicative quote previews. Real offers, policy issuance and analytics remain out of scope.
 
 ## Consent lifecycle
 
@@ -143,3 +143,11 @@ flowchart LR
 ```
 
 The browser never sees service-role credentials or object paths. Local storage is a development/test adapter. Production storage must be private and is checked as private by the Supabase adapter. The AI adapter is provider-boundary isolated, uses configurable model/key, and returns only schema-validated candidate data. The API keeps raw extraction, merchant corrections and confirmation records distinct.
+
+## Task 005 — demo catalogue and quote preview
+
+Migration `0005_demo_insurance_catalogue` seeds two illustrative products in `insurance_products` and `insurance_product_versions`; `eligibility_rule_versions` stores deterministic rule configuration. Product coverage/exclusions, limits, deductibles, effective dates, eligibility and premium settings are served from versioned database records.
+
+Eligibility resolves the authenticated merchant, checks active invoice and insurance-notification consent, reads only a merchant-owned confirmed invoice, and conditionally reads a merchant-owned restocking signal after both event consents are active. Rules check account/product state and dates, required invoice fields, INR currency, category, invoice age, total and sum-insured limits. A missing qualifying transit signal yields `NEEDS_REVIEW`; no premium is computed for `NEEDS_REVIEW` or `NOT_ELIGIBLE`. No LLM participates in underwriting or price logic.
+
+Indicative premium uses Decimal, configured basis-point rates and category adjustments, rounding to paise with `ROUND_HALF_UP`, min/max premiums, and tax rows only where configured. The seeded products specify no taxes. Quote decisions and previews store product, confirmed invoice/extraction, rule and calculation snapshots. Quote previews expire after seven days and can be saved or dismissed. All product terms and values are fictional illustrative demo content; no insurer approved them, no binding offer is made, and no policy or payment action is possible.
