@@ -88,6 +88,16 @@ rm -f backend/suraksha.db && cd backend && .venv/bin/alembic upgrade head && .ve
 
 The **Overview** screen displays the **8-step merchant demo walkthrough** (`DEMO / SIMULATED / NON-BINDING`), guiding through: (1) login & consents, (2) simulated payment event, (3) restocking detection, (4) invoice upload & confirmation, (5) demo product discovery, (6) deterministic quote preview, (7) explicit disclaimer confirmation, and (8) simulated policy lifecycle & cancellation.
 
+## Staging Preflight and Smoke Checks
+
+See `.env.staging.example` for safe staging placeholders and [the production-readiness runbook](docs/PRODUCTION_READINESS.md) for PostgreSQL runtime role permissions, migration/rollback, backup/restore, and ingress setup:
+
+```bash
+cd backend
+.venv/bin/python -m app.preflight --check-db
+.venv/bin/python scripts/staging_smoke_test.py --base-url https://<staging-host>
+```
+
 ## Security and known limits
 
 - Local development identities are not authentication and are rejected unless the backend is explicitly in development mode.

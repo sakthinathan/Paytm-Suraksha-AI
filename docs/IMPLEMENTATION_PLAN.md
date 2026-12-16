@@ -43,3 +43,12 @@ Completed scope:
 - Complete 8-stage integration test (`backend/tests/test_demo_journey.py`) verifying consent gates, cross-merchant isolation, idempotency, invoice review/confirmation, deterministic `Decimal` quote snapshots, explicit disclaimer confirmation, simulated policy creation (`is_real_policy=false`, `coverage_is_active=false`), lifecycle history, and cancellation.
 - Frontend 8-step `DemoWalkthrough` component (`frontend/src/components/DemoWalkthrough.tsx`) on the Overview screen with `DEMO / SIMULATED / NON-BINDING` banner, loading/error/progress states, and direct step navigation.
 - Playwright E2E test (`frontend/e2e/demo-journey.spec.ts`) exercising the full 8-step journey at `390×844`, `768×1024`, and `1280×900` with controlled synthetic API mocks and screenshot capture (`task008-demo-{mobile,tablet,desktop}.png`).
+
+
+## Task 009 — staging readiness, security closure and deployment runbook
+
+Completed scope:
+- Extended `Settings` validation (`backend/app/core/config.py`) so `APP_ENV=staging` enforces HTTPS `SUPABASE_URL`, PostgreSQL `DATABASE_URL`, and explicit HTTPS `CORS_ORIGINS` identically to `production`.
+- Added `.env.staging.example` with safe placeholders, `backend/app/preflight.py` (`python -m app.preflight [--check-db]`) for secret-safe configuration/DB preflight checks, and `backend/scripts/staging_smoke_test.py` for deployed health/readiness/auth smoke verification.
+- Added `backend/tests/test_security_readiness.py` verifying staging/production config rejection, `DEV_AUTH_ENABLED` rejection outside development, preflight secret redaction, smoke-test checks, upload size/content validation, invoice isolation & `no-store` headers, consent revocation, `429` rate limits, and `/health/ready` `503` behavior.
+- Documented the prioritized 5-category blocker checklist, PostgreSQL non-owner runtime role permissions, migration/rollback, backup/restore drill, ingress limits, monitoring/alerting runbook, and verification status matrix in `docs/PRODUCTION_READINESS.md` and `README.md`.

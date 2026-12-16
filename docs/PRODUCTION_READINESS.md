@@ -66,3 +66,49 @@ Commands and outcomes from this Task 007 checkout:
 6. Manually review invoice review, quote preview and simulated-policy details/cancellation in a browser with populated test data at all three widths.
 
 Real payment collection, premium collection, insurer integration, policy issuance and active coverage are explicitly prohibited by this scope.
+
+
+## Task 009 — Staging Blocker Audit, Runbook, and Verification Matrix
+
+### Prioritized Staging Blockers
+1. **Critical security:**
+   - Provision a non-owner, non-superuser PostgreSQL runtime role so `0007_append_only_history` triggers cannot be bypassed by the application connection.
+   - Ensure `SUPABASE_SERVICE_ROLE_KEY` and `METRICS_BEARER_TOKEN` are stored only in a secret manager, never in frontend bundles or logs.
+   - Enforce `INVOICE_STORAGE_PROVIDER=supabase` with a private bucket (`invoices-demo`, public access disabled) and `DEV_AUTH_ENABLED=false` (enforced by `Settings` in `staging` and `production`).
+2. **Deployment configuration:**
+   - Populate `.env.staging.example` placeholders in the target secret store, including HTTPS `SUPABASE_URL`, PostgreSQL `DATABASE_URL` with `sslmode=require`, and explicit HTTPS `CORS_ORIGINS`.
+   - Run `.venv/bin/python -m app.preflight --check-db` before starting the application container.
+   - Configure trusted ingress with shared rate limiting, `X-Forwarded-For` proxy trust, and a 10 MB request body limit (`client_max_body_size 10m`).
+3. **Operational readiness:**
+   - Configure automated PostgreSQL backups and periodic restore drills into a disposable database.
+   - Scrape `/internal/metrics` using `METRICS_BEARER_TOKEN` over TLS, retain JSON stdout logs, and alert on `5xx`, readiness failures, and auth/processing spikes.
+   - Define a secret-rotation cadence for `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`, `METRICS_BEARER_TOKEN`, and `OPENAI_API_KEY`.
+4. **Manual verification:**
+   - Execute `python scripts/staging_smoke_test.py --base-url https://<staging-host>` (and with a real staging JWT) after deploy.
+   - Manually verify live Supabase Auth login, private bucket upload/download, and populated invoice/quote/policy tables at `390×844`, `768×1024`, and `1280×900`.
+5. **Future improvements:**
+   - Verified legacy merchant account-linking flow and retention/deletion policy compatible with append-only audit triggers.
+   - Shared Redis/ingress-backed rate limiter if multi-replica API scaling is required.
+
+### Deployment Runbook
+- **PostgreSQL runtime role permissions:**
+  - Use a dedicated migration role only during `alembic upgrade head`.
+  - Grant the runtime role `CONNECT`, `USAGE` on schema `public`, `SELECT, INSERT, UPDATE, DELETE` on mutable tables, and `SELECT, INSERT` only on append-only tables (`audit_logs`, `event_suppressions`, `quote_decisions`, `risk_events`, `simulation_confirmations`, `simulated_policy_events`). Never grant `SUPERUSER`, table ownership, or `ALTER/DROP/TRUNCATE`.
+- **Migrations & rollback:**
+  - Take a pre-migration backup (`pg_dump --format=custom --file=pre_migrate.dump "$DATABASE_URL"`).
+  - Run `.venv/bin/alembic upgrade head` and verify `.venv/bin/alembic current`.
+  - To roll back a failed schema release, restore `pre_migrate.dump` into a clean database or run `.venv/bin/alembic downgrade -1` only if data loss from the rolled-back revision is acceptable.
+- **Backup & restore verification:**
+  - Restore `pre_migrate.dump` into a disposable database (`pg_restore --clean --if-exists --dbname="$DISPOSABLE_DB_URL" pre_migrate.dump`), verify `alembic current`, row counts, and that `UPDATE`/`DELETE` on `audit_logs` is still rejected by `trg_audit_logs_append_only`.
+- **Supabase Storage & ingress:**
+  - Create private bucket `invoices-demo` (public access off). Set `INVOICE_STORAGE_PROVIDER=supabase` and keep `SUPABASE_SERVICE_ROLE_KEY` server-side.
+  - Configure ingress `client_max_body_size 10m` and shared rate limits ahead of the FastAPI process-local limiter.
+
+### Verification Status Matrix
+| Category | Controls |
+| --- | --- |
+| **Verified & locally tested** | `Settings` staging/production guardrails (`backend/app/core/config.py`), `app.preflight`, `scripts/staging_smoke_test.py`, `dev_auth_enabled` rejection outside development, cross-merchant isolation, consent revocation, invoice upload size/content checks, `no-store` file download, `429` rate limit, `/health/live` & `/health/ready`, `ruff`, SQLite migrations & pytest (`PRAGMA foreign_keys=ON`), Vite build, Vitest, Playwright E2E, `npm audit`. |
+| **CI-tested** | Full `alembic upgrade head` on PostgreSQL 16 + fresh SQLite, PostgreSQL 16 integration suite (`0007` triggers included), Ubuntu Linux `npm ci` + build + Vitest + Playwright + screenshot artifact + `npm audit`. |
+| **External services not yet verified** | Live Supabase Auth JWKS/login, live Supabase private Storage bucket upload/download, live OpenAI extraction (`INVOICE_EXTRACTION_PROVIDER=openai`), live staging ingress/TLS/DNS. |
+| **Manual operator tasks** | Provisioning non-owner PG role, secret manager population, backup/restore drill, ingress rate/body limits, log/metrics alerting, populated-data browser review. |
+| **Demo-only features** | All insurance catalogue products (`ILLUSTRATIVE`), deterministic eligibility/indicative pricing, simulated policies (`is_real_policy=false`, `coverage_is_active=false`), `SIMULATOR` payment events, `MOCK_PROVIDER` extraction, `app.demo_seed`. |
