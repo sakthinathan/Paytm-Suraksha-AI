@@ -6,7 +6,8 @@
 4. **Phase 4 — invoice workflow:** private upload storage, OCR/LLM adapter behind interface, validated extraction schema, merchant review/confirmation.
 5. **Phase 5 — illustrative catalogue and quote preview (Task 005 complete):** versioned demo stock/transit products, deterministic eligibility and Decimal indicative premium, saved/dismissed previews, frontend, audit and migration 0005. No real insurer, sale, checkout or policy issuance.
 6. **Phase 6 — simulated policy lifecycle (Task 006 complete):** local mock-only adapter, explicit disclaimer confirmation, idempotent state transitions, append-only DEMO/SIMULATED policy history and cancellation. No checkout, payment collection, real issuance or coverage.
-7. **Phase 7 — analytics and hardening:** admin aggregates, API/component/contract tests, accessibility, rate limits, observability, RLS review and demo rehearsal.
+7. **Phase 7 — analytics and hardening (partially complete):** existing API/component coverage, merchant isolation, consent checks, structured request logs/IDs, health/readiness checks, production configuration guardrails and responsive navigation. Remaining: rate limits, operational alerting, RLS/least-privilege review, true browser visual regression, broader PostgreSQL workflow coverage, dependency pinning, and demo rehearsal.
+8. **Phase 8 — production deployment readiness (open):** validate PostgreSQL CI and migrations; exercise invoice, quote and simulated-policy flows on PostgreSQL; configure managed secrets, private storage, ingress limits, backups/restore, retention and deletion; add rate limiting/monitoring and define verified legacy-merchant linking. Keep external payment and insurer integrations out of scope unless separately approved.
 
 Each phase should ship independently with tests and updated API/data docs. Do not proceed to real payments, premium collection, or policy issuance under this prototype scope.
 

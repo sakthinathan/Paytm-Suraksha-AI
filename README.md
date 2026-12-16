@@ -2,7 +2,7 @@
 
 **Hackathon prototype. Not an official Paytm product.** This prototype uses demo merchant data. It does not connect to payment rails, collect premiums, or issue real policies. Its simulated policy records are not proof of insurance and create no coverage.
 
-## Current demo scope (Tasks 001–005)
+## Current demo scope (Tasks 001–006)
 
 The prototype includes authenticated merchant profiles and consent management, simulated payment events and deterministic restocking signals, private invoice upload with schema-guided extraction and merchant review, a versioned demo insurance catalogue with deterministic eligibility and indicative premium previews, and a mock-only simulated policy lifecycle. Invoice-based eligibility requires explicit `invoice_processing` and `insurance_offer_notifications` consent. Event data is read only when both event consents are active. Local mock extraction works without AI credentials and is clearly labeled `MOCK_PROVIDER`; it returns a blank review template and does not read document contents. Real multimodal extraction is opt-in through a configured provider, API key and model.
 
@@ -48,7 +48,7 @@ npm run dev
 
 Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` to enable real Supabase registration, login and persisted sessions. The anon key is the public client key; never use a service-role key in a `VITE_` variable. For local demo mode set `VITE_DEV_AUTH_ENABLED=true` only while backend `DEV_AUTH_ENABLED=true` and `APP_ENV=development`. Supabase email confirmation may require a verification email before the first sign-in. Vite runs at `http://localhost:5173`.
 
-## Tests and migration checks
+## Tests, migrations and CI
 
 ```bash
 cd backend
@@ -65,6 +65,8 @@ npm run build
 
 The tests cover protected APIs, merchant ownership, consent gates, event rules, invoice upload/review, deterministic insurance eligibility and premium, quote snapshots/idempotency, and the simulated policy confirmation/lifecycle. Migration 0003 adds events; migration 0004 adds invoices and extraction history; migration 0005 seeds versioned illustrative products and stores decisions/quote previews; migration 0006 adds confirmations, simulated policies and append-only lifecycle events.
 
+Pull requests run backend Ruff/pytest and Alembic against PostgreSQL 16, plus frontend build, Vitest and production dependency audit. The PostgreSQL-only auth/consent/merchant-isolation test requires `TEST_POSTGRES_URL`; set it to an isolated disposable database. See the [production-readiness and mobile audit](docs/PRODUCTION_READINESS.md) for the exact commands, outcomes and known limits. Health endpoints: `/health/live` (process liveness), `/health/ready` (database readiness), and backward-compatible `/health`.
+
 ## Security and known limits
 
 - Local development identities are not authentication and are rejected unless the backend is explicitly in development mode.
@@ -78,3 +80,4 @@ The tests cover protected APIs, merchant ownership, consent gates, event rules, 
 - Default extraction mode is an explicit blank-template mock. Extraction confidence is a model signal, not certainty; AI output is untrusted until merchant confirmation.
 - Local file storage is restricted to development and tests. Production must use a private Supabase Storage bucket; production ingress should also enforce a 10 MB request-body limit.
 - No custom password storage, real payment processing, insurer-approved products, real underwriting/pricing, binding offers, checkout, real policy issuance or actual coverage are implemented. Indicative premium math and the 30-day simulated record lifetime are demo logic only.
+- Production settings require PostgreSQL, explicit HTTPS CORS origins, HTTPS Supabase configuration, and private Supabase invoice storage. Configure these values through a managed secret store; do not deploy the development `.env.example` values. General API/auth rate limiting, operational alerting, backup/restore, and a verified legacy merchant account-linking flow remain production blockers.

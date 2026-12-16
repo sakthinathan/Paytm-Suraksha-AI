@@ -30,17 +30,36 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def restrict_development_auth(self) -> "Settings":
+        environment = self.app_env.lower()
+        if environment not in {"development", "test", "staging", "production"}:
+            raise ValueError("APP_ENV must be development, test, staging or production")
+        if self.log_level.upper() not in {"CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG"}:
+            raise ValueError("LOG_LEVEL must be a supported Python log level")
+        if self.invoice_storage_provider not in {"local", "supabase"}:
+            raise ValueError("INVOICE_STORAGE_PROVIDER must be local or supabase")
+        if self.invoice_max_file_size_bytes < 1 or self.invoice_max_pdf_pages < 1:
+            raise ValueError("Invoice size and page limits must be positive")
+        if self.invoice_extraction_timeout_seconds <= 0 or self.invoice_extraction_retries < 0:
+            raise ValueError("Invoice extraction timeout must be positive and retries nonnegative")
         if self.dev_auth_enabled and self.app_env.lower() != "development":
             raise ValueError("DEV_AUTH_ENABLED is permitted only when APP_ENV=development")
-        if self.app_env.lower() == "production" and not self.supabase_url:
-            raise ValueError("SUPABASE_URL is required when APP_ENV=production")
+        if environment == "production":
+            if not self.supabase_url.startswith("https://"):
+                raise ValueError("A HTTPS SUPABASE_URL is required in production")
+            if not self.sqlalchemy_database_url.startswith("postgresql+"):
+                raise ValueError("A PostgreSQL DATABASE_URL is required in production")
+            if not self.cors_origin_list or any(
+                not origin.startswith("https://") or "*" in origin
+                for origin in self.cors_origin_list
+            ):
+                raise ValueError("Production CORS_ORIGINS must contain explicit HTTPS origins")
         if self.invoice_storage_provider == "local" and self.app_env.lower() not in {
             "development",
             "test",
         }:
             raise ValueError("Local invoice storage is permitted only in development or tests")
         if self.invoice_storage_provider == "supabase" and (
-            not self.supabase_url or not self.supabase_service_role_key
+            not self.supabase_url.startswith("https://") or not self.supabase_service_role_key
         ):
             raise ValueError(
                 "SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required for Supabase Storage"
