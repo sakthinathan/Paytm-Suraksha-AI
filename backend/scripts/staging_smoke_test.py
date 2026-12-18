@@ -40,13 +40,19 @@ def run_smoke_tests(
         ("liveness", "/health/live", 200, None),
         ("readiness", "/health/ready", 200, None),
         ("health_compat", "/health", 200, None),
+        ("auth_me_required", "/api/v1/auth/me", 401, None),
         ("merchant_auth_required", "/api/v1/merchants/me", 401, None),
+        ("consumer_auth_required", "/api/v1/consumer/me", 401, None),
+        ("admin_auth_required", "/api/v1/admin/overview", 401, None),
+        ("ai_status_auth_required", "/api/v1/ai/status", 401, None),
         ("catalogue_auth_required", "/api/v1/insurance/products", 401, None),
     ]
     if token:
         auth = {"Authorization": f"Bearer {token}"}
         checks.extend(
             [
+                ("auth_me_authenticated", "/api/v1/auth/me", 200, auth),
+                ("ai_status_authenticated", "/api/v1/ai/status", 200, auth),
                 ("consents_authenticated", "/api/v1/consents/me", 200, auth),
                 ("catalogue_authenticated", "/api/v1/insurance/products", 200, auth),
             ]

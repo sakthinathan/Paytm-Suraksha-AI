@@ -101,7 +101,7 @@ def test_smoke_test_checks_and_no_token_leak(capsys, monkeypatch):
 
     results = run_smoke_tests("https://staging.example.com", token="secret-jwt-token", requester=fake_requester)
     assert all(item.passed for item in results)
-    assert len(results) == 7
+    assert len(results) == 13
 
     monkeypatch.setattr("scripts.staging_smoke_test._http_request", fake_requester)
     assert smoke_main(["--base-url", "https://staging.example.com", "--token", "secret-jwt-token"]) == 0
