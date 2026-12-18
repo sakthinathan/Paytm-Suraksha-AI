@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ApiError, confirmInvoice, downloadInvoiceFile, getInvoices, processInvoice, rejectInvoice, reviewInvoice, uploadInvoice } from '../services/api'
 import type { Invoice, InvoiceData, InvoiceHeader, InvoiceLine } from '../types/merchant'
+import { AIStatusCard } from './AIStatusCard'
 import { FileUpload } from './ui'
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024
@@ -36,7 +37,7 @@ export function InvoiceUploader({ token, onUploaded, onManageConsent }: { token:
     catch (reason) { if (reason instanceof ApiError && reason.status === 403) setError('Invoice processing consent is required before uploading.'); else setError(reason instanceof Error ? reason.message : 'Could not upload the invoice.') }
     finally { setBusy(false) }
   }
-  return <section className="invoice-card upload-card"><span className="invoice-demo-label">PRIVATE INVOICE · DEMO PROTOTYPE</span><h2>Upload a purchase invoice</h2><p>Accepted files: PDF, JPEG or PNG. Maximum size 10 MB. PDF files may contain up to 10 pages.</p><FileUpload file={file} accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" onFileChange={selected => { setFile(selected); setError('') }}/>{busy && <div className="upload-progress" role="status"><span style={{ width: `${progress}%` }}/><small>{progress ? `Uploading ${progress}%` : 'Uploading invoice…'}</small></div>}{error && <div className="invoice-alert" role="alert">{error}{error.includes('consent') && <button className="text-button grant-button" onClick={onManageConsent}>Review consent →</button>}</div>}<button className="primary-button" disabled={busy || !file} onClick={() => void submit()}>{busy ? 'Uploading…' : 'Upload invoice'}</button><p className="invoice-private-note">Stored privately. Only this signed-in merchant can access the file and extraction.</p></section>
+  return <section className="invoice-card upload-card"><span className="invoice-demo-label">PRIVATE INVOICE · DEMO PROTOTYPE</span><h2>Upload a purchase invoice</h2><AIStatusCard token={token} compact/><p>Accepted files: PDF, JPEG or PNG. Maximum size 10 MB. PDF files may contain up to 10 pages.</p><FileUpload file={file} accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" onFileChange={selected => { setFile(selected); setError('') }}/>{busy && <div className="upload-progress" role="status"><span style={{ width: `${progress}%` }}/><small>{progress ? `Uploading ${progress}%` : 'Uploading invoice…'}</small></div>}{error && <div className="invoice-alert" role="alert">{error}{error.includes('consent') && <button className="text-button grant-button" onClick={onManageConsent}>Review consent →</button>}</div>}<button className="primary-button" disabled={busy || !file} onClick={() => void submit()}>{busy ? 'Uploading…' : 'Upload invoice'}</button><p className="invoice-private-note">Stored privately. Only this signed-in merchant can access the file and extraction.</p></section>
 }
 
 export function InvoiceHistory({ token, onSelect }: { token: string; onSelect: (invoice: Invoice) => void }) {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import type { EventType, PaymentCategory, PaymentEvent, RiskEvent } from '../types/merchant'
-import { ApiError, evaluateEvent, getEvents, getRiskEvents, simulateEvent } from '../services/api'
+import type { EventType, PaymentCategory, PaymentEvent, RestockingAIAnalysis, RiskEvent } from '../types/merchant'
+import { ApiError, analyzeRestockingWithAI, evaluateEvent, getEvents, getRiskEvents, simulateEvent } from '../services/api'
 
 const eventTypes: EventType[] = ['supplier_payment', 'customer_payment', 'refund', 'cash_withdrawal', 'utility_payment', 'other']
 const categories: PaymentCategory[] = ['inventory_restock', 'inventory_purchase', 'other']
@@ -62,8 +62,65 @@ export function RestockingHistory({ token, onSelect }: { token: string; onSelect
   return <div className="event-list">{items.length === 0 ? <p className="muted-state">No evaluated events yet.</p> : items.map(item => <button className="event-row" key={item.risk_event_id} onClick={() => onSelect(item)}><span><b>{label(item.decision)}</b><small>Rule {item.rule_version} · {new Date(item.evaluated_at).toLocaleString()}</small></span><span>{item.reason_codes.map(label).join(', ')}</span><span className="decision-chip">{item.eligible ? 'Potential demo signal' : 'No opportunity'}</span></button>)}</div>
 }
 
-export function EventDetails({ event, risk, onEvaluate }: { event: PaymentEvent | null; risk: RiskEvent | null; onEvaluate?: (event: PaymentEvent) => void }) {
-  return <div className="event-detail-card">{event && <><div className="event-demo-label">SIMULATED / DEMO DATA</div><h2>{label(event.event_type)}</h2><dl><dt>Event ID</dt><dd>{event.event_id}</dd><dt>Amount</dt><dd>₹{Number(event.amount).toLocaleString('en-IN')} {event.currency}</dd><dt>Reference</dt><dd>{event.merchant_reference || '—'}</dd><dt>Event time</dt><dd>{new Date(event.event_time).toLocaleString()}</dd><dt>Source</dt><dd>{event.source}</dd></dl>{!risk && onEvaluate && <button className="outline-button" onClick={() => onEvaluate(event)}>Evaluate event</button>}</>}{risk && <EvaluationResult result={risk}/>}</div>
+export function EventDetails({ token, event, risk, onEvaluate }: { token?: string; event: PaymentEvent | null; risk: RiskEvent | null; onEvaluate?: (event: PaymentEvent) => void }) {
+  const [analysis, setAnalysis] = useState<RestockingAIAnalysis | null>(null)
+  const [aiBusy, setAiBusy] = useState(false)
+  const [aiError, setAiError] = useState('')
+
+  async function runAIAnalysis() {
+    if (!token || !event) return
+    setAiBusy(true)
+    setAiError('')
+    try {
+      setAnalysis(await analyzeRestockingWithAI(token, event.event_id))
+    } catch (reason) {
+      setAiError(reason instanceof Error ? reason.message : 'AI restocking analysis is currently unavailable.')
+    } finally {
+      setAiBusy(false)
+    }
+  }
+
+  return (
+    <div className="event-detail-card">
+      {event && (
+        <>
+          <div className="event-demo-label">SIMULATED / DEMO DATA</div>
+          <h2>{label(event.event_type)}</h2>
+          <dl>
+            <dt>Event ID</dt><dd>{event.event_id}</dd>
+            <dt>Amount</dt><dd>₹{Number(event.amount).toLocaleString('en-IN')} {event.currency}</dd>
+            <dt>Reference</dt><dd>{event.merchant_reference || '—'}</dd>
+            <dt>Event time</dt><dd>{new Date(event.event_time).toLocaleString()}</dd>
+            <dt>Source</dt><dd>{event.source}</dd>
+          </dl>
+          {!risk && onEvaluate && <button className="outline-button" onClick={() => onEvaluate(event)}>Evaluate event</button>}
+        </>
+      )}
+      {risk && <EvaluationResult result={risk} />}
+      {token && event && risk && (
+        <div className="ai-insight-section">
+          <button className="outline-button" type="button" disabled={aiBusy} onClick={() => void runAIAnalysis()}>
+            {aiBusy ? 'Analyzing with AI…' : 'Run AI restocking analysis'}
+          </button>
+          {aiError && <p className="event-alert" role="alert">{aiError}</p>}
+          {analysis && (
+            <div className="ai-insight-panel">
+              <span className="insurance-demo-pill">{analysis.is_simulated ? 'SIMULATED DEMO AI' : 'AI-GENERATED ANALYSIS'}</span>
+              <h4>Pattern & reasoning ({analysis.provider} · {analysis.model})</h4>
+              <p><strong>{analysis.pattern_summary}</strong></p>
+              <p>{analysis.reasoning}</p>
+              {analysis.uncertainty_notes.length > 0 && (
+                <><b>Uncertainty notes</b><ul>{analysis.uncertainty_notes.map(item => <li key={item}>{item}</li>)}</ul></>
+              )}
+              {analysis.missing_context.length > 0 && (
+                <><b>Missing context</b><ul>{analysis.missing_context.map(item => <li key={item}>{item}</li>)}</ul></>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
 }
 
 function EvaluationResult({ result }: { result: RiskEvent }) { return <div className={`evaluation-result ${result.decision.toLowerCase()}`}><span className="eyebrow">{label(result.decision)}</span><p>{result.eligible ? 'A potential restocking demo signal was detected. This is not an insurance offer.' : 'No restocking opportunity was surfaced for this event.'}</p><b>Reasons</b><ul>{result.reason_codes.map(x => <li key={x}>{label(x)}</li>)}</ul><small>Rule {result.rule_version} · {new Date(result.evaluated_at).toLocaleString()}</small></div> }

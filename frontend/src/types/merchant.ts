@@ -90,3 +90,46 @@ export type SimulatedPolicyEvent = { event_id: string; event_type: SimulatedPoli
 export type SimulatedPolicy = { policy_id: string; quote_id: string; product_snapshot: Record<string, unknown>; quote_snapshot: Record<string, unknown>; simulated_reference_number: string; policy_status: SimulatedPolicyStatus; disclaimer_version: string; simulation: true; is_real_policy: false; coverage_is_active: false; confirmed_at: string; simulated_starts_at: string | null; simulated_expires_at: string | null; cancellation_reason: string | null; created_at: string; updated_at: string; events: SimulatedPolicyEvent[] }
 export type SimulatedPolicyEventList = { policy_id: string; policy_status: SimulatedPolicyStatus; simulation: true; is_real_policy: false; coverage_is_active: false; events: SimulatedPolicyEvent[] }
 export type SimulatedPolicyHistory = { policy_status: 'SIMULATED_POLICY_HISTORY'; simulation: true; is_real_policy: false; coverage_is_active: false; policies: SimulatedPolicy[] }
+
+export interface AIStatus {
+  mode: 'real' | 'simulated'
+  provider: string
+  model: string
+  available: boolean
+  status_label: 'READY' | 'SIMULATED_DEMO' | 'UNAVAILABLE'
+  reason: string
+  is_simulated: boolean
+  last_success_at: string | null
+  last_error_at: string | null
+  last_error: string | null
+}
+
+export interface RestockingAIAnalysis {
+  payment_event_id: string
+  deterministic_decision: string
+  rule_version: string
+  pattern_summary: string
+  reasoning: string
+  uncertainty_notes: string[]
+  missing_context: string[]
+  ai_generated: boolean
+  is_simulated: boolean
+  provider: string
+  model: string
+}
+
+export interface ProtectionAIExplanation {
+  quote_id: string
+  eligibility_status: string
+  indicative_premium: string | null
+  relevance_summary: string
+  coverage_highlights: string[]
+  key_exclusions: string[]
+  ineligibility_reason: string | null
+  missing_information: string[]
+  disclaimer: string
+  ai_generated: boolean
+  is_simulated: boolean
+  provider: string
+  model: string
+}

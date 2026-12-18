@@ -1631,3 +1631,134 @@ a {
     flex-wrap: wrap;
   }
 }
+
+/* AI Service Status & Insight Panels */
+.ai-status-card {
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 18px;
+  box-shadow: var(--shadow-xs);
+  display: grid;
+  gap: 10px;
+}
+
+.ai-status-card.ai-status-unavailable {
+  border-color: var(--color-danger-border);
+  background: var(--color-danger-bg);
+}
+
+.ai-status-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ai-status-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.ai-status-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-sm);
+  background: var(--color-blue-50);
+  color: var(--color-blue-600);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.ai-status-badges {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.ai-status-head h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 16px;
+  color: var(--color-navy-900);
+}
+
+.ai-status-reason {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+
+.ai-unavailable-guidance {
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  border: 1px solid var(--color-danger-border);
+  color: var(--color-danger-text);
+  font-size: 12px;
+}
+
+.ai-unavailable-guidance p {
+  margin: 4px 0 0;
+}
+
+.ai-status-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
+}
+
+.ai-status-meta dt {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-text-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ai-status-meta dd {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--color-navy-900);
+}
+
+.ai-insight-section {
+  margin-top: 14px;
+  display: grid;
+  gap: 10px;
+}
+
+.ai-insight-panel {
+  padding: 14px 16px;
+  border-radius: var(--radius-sm);
+  background: var(--color-blue-50);
+  border: 1px solid var(--color-blue-100);
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.ai-insight-panel h4 {
+  margin: 0;
+  color: var(--color-navy-900);
+}
+
+.ai-insight-panel p,
+.ai-insight-panel ul {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+@media (max-width: 720px) {
+  .ai-status-meta {
+    grid-template-columns: 1fr;
+  }
+}

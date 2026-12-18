@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Clock3, CreditCard, FileText, LogOut, ShieldCheck, Store, UserRound } from 'lucide-react'
+import { AIStatusCard } from '../components/AIStatusCard'
 import { AuthScreen } from '../components/AuthScreen'
 import { ConsentHistory } from '../components/ConsentHistory'
 import { ConsentPreferences } from '../components/ConsentPreferences'
@@ -287,6 +288,8 @@ export default function App() {
 
               <DemoDisclaimerBanner />
 
+              <AIStatusCard token={session.accessToken} />
+
               <ActionCard
                 eyebrow="YOUR PRIVACY, YOUR CHOICE"
                 title="Stay in control of your data."
@@ -447,6 +450,7 @@ export default function App() {
           {view === 'event-detail' && (
             <PageHeader eyebrow="SIMULATED EVENT DETAILS" title="Event and evaluation" subtitle="Review the synthetic event and its saved rule result.">
               <EventDetails
+                token={session.accessToken}
                 event={selectedEvent}
                 risk={selectedRisk}
                 onEvaluate={async event => {

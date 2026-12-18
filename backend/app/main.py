@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.api.ai import router as ai_router
 from app.api.consents import router as consents_router
 from app.api.events import router as events_router
 from app.api.insurance import router as insurance_router
@@ -78,6 +79,7 @@ app.include_router(events_router)
 app.include_router(invoices_router)
 app.include_router(insurance_router)
 app.include_router(simulations_router)
+app.include_router(ai_router)
 
 
 @app.exception_handler(Exception)
