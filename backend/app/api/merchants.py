@@ -3,9 +3,10 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.core.auth import AuthenticatedUser, get_current_user
+from app.core.auth import AuthenticatedUser, get_current_user, resolve_user_role
 from app.core.database import get_db
 from app.models import Merchant
+from app.models.platform import UserRole
 from app.schemas.merchant import MerchantCreate, MerchantRead, MerchantUpdate
 from app.services.merchant_service import (
     MerchantProfileExistsError,
@@ -26,8 +27,15 @@ def _profile_or_404(db: Session, user: AuthenticatedUser) -> Merchant:
 
 
 def _create_profile(db: Session, user: AuthenticatedUser, payload: MerchantCreate) -> Merchant:
+    role = resolve_user_role(db, user)
+    if role in {"CONSUMER", "ADMIN"}:
+        raise HTTPException(status_code=403, detail="Only merchant accounts can create a merchant profile")
     try:
-        return create_profile(db, user, payload)
+        merchant = create_profile(db, user, payload)
+        if db.get(UserRole, user.id) is None:
+            db.add(UserRole(auth_user_id=user.id, role="MERCHANT"))
+            db.commit()
+        return merchant
     except MerchantProfileExistsError as exc:
         raise HTTPException(
             status_code=409, detail="Profile already exists or unique field is in use"

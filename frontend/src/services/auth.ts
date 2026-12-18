@@ -6,7 +6,7 @@ export const supabase = supabaseUrl && supabaseAnonKey
   ? createClient(supabaseUrl, supabaseAnonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } })
   : null
 
-export type AuthSession = { accessToken: string; userId: string; isLocal: boolean }
+export type AuthSession = { accessToken: string; userId: string; isLocal: boolean; role?: 'MERCHANT' | 'CONSUMER' | 'ADMIN' }
 
 function fromSupabaseSession(session: Session | null): AuthSession | null {
   return session ? { accessToken: session.access_token, userId: session.user.id, isLocal: false } : null
@@ -42,10 +42,11 @@ export async function login(email: string, password: string): Promise<AuthSessio
   return fromSupabaseSession(data.session)!
 }
 
-export async function createLocalSession(): Promise<AuthSession> {
+export async function createLocalSession(role: 'MERCHANT' | 'CONSUMER' | 'ADMIN' = 'MERCHANT'): Promise<AuthSession> {
   if (import.meta.env.VITE_DEV_AUTH_ENABLED !== 'true') throw new Error('Local development identity is disabled.')
   const userId = crypto.randomUUID()
-  const session = { accessToken: `dev:${userId}`, userId, isLocal: true }
+  const accessToken = role === 'MERCHANT' ? `dev:${userId}` : `dev:${role.toLowerCase()}:${userId}`
+  const session: AuthSession = { accessToken, userId, isLocal: true, role }
   localStorage.setItem('suraksha-dev-session', JSON.stringify(session))
   return session
 }

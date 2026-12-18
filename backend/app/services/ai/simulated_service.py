@@ -67,6 +67,60 @@ class SimulatedDemoAIProvider:
                     "SIMULATED DEMO ONLY · NON-BINDING: Not real AI underwriting, not an offer, and no coverage exists."
                 ),
             }
+        if schema_name == "merchant_assistant_response":
+            data = {
+                "answer": (
+                    "SIMULATED: Based on your consented demo merchant context, your restocking signals, "
+                    "confirmed invoices, and indicative quotes are governed by deterministic rules and "
+                    "human confirmation."
+                ),
+                "grounded_facts": [
+                    "SIMULATED: Uses only your authenticated merchant profile, consented events, and approved demo catalogue."
+                ],
+                "uncertainty_notes": [
+                    "SIMULATED output: generated locally without calling a live LLM provider."
+                ],
+                "suggested_next_steps": [
+                    "Review your consent toggles, confirm any extracted invoice fields, and inspect indicative quotes."
+                ],
+                "disclaimer": (
+                    "SIMULATED DEMO ONLY · NON-BINDING: Illustrative guidance only; no real insurance advice or coverage."
+                ),
+            }
+        elif schema_name == "consumer_assistant_response":
+            data = {
+                "answer": (
+                    "SIMULATED: Consumer protection education explains terminology such as sum insured, "
+                    "exclusions, and indicative quotes. Full consumer insurance products are scoped for Phase 2."
+                ),
+                "grounded_facts": [
+                    "SIMULATED: Current MVP focuses on illustrative Merchant Stock and Goods-in-Transit concepts."
+                ],
+                "uncertainty_notes": [
+                    "SIMULATED output: generated from local demo fixtures."
+                ],
+                "suggested_next_steps": [
+                    "Explore Protection Education or review your Consumer Consent preferences."
+                ],
+                "disclaimer": (
+                    "SIMULATED DEMO ONLY · NON-BINDING: No consumer insurance policies are currently offered."
+                ),
+            }
+        elif schema_name == "admin_operational_summary":
+            data = {
+                "operational_summary": (
+                    "SIMULATED: Platform services are operating in explicit SIMULATED DEMO MODE using aggregated metrics."
+                ),
+                "key_observations": [
+                    "SIMULATED: All metrics shown distinguish synthetic demo records from live operational telemetry."
+                ],
+                "recommended_checks": [
+                    "Verify PostgreSQL readiness, AI provider configuration, and append-only audit log integrity."
+                ],
+                "disclaimer": (
+                    "SIMULATED AI SUMMARY: Generated from aggregated counts without personal or invoice contents."
+                ),
+            }
         return StructuredAIResponse(
             data=data,
             provider=self.provider_name,

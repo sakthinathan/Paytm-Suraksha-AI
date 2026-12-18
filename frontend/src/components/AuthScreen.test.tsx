@@ -36,7 +36,7 @@ describe('AuthScreen', () => {
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'new@example.com' } })
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'long-password' } })
     fireEvent.click(screen.getAllByRole('button', { name: 'Create account' })[1])
-    await waitFor(() => expect(p.onRegister).toHaveBeenCalledWith('new@example.com', 'long-password'))
+    await waitFor(() => expect(p.onRegister).toHaveBeenCalledWith('new@example.com', 'long-password', 'MERCHANT'))
     expect(p.onAuthenticated).toHaveBeenCalledWith(session)
   })
 

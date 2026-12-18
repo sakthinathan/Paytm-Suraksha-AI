@@ -12,6 +12,7 @@ vi.mock('../services/auth', () => ({
 
 vi.mock('../services/api', () => ({
   ApiError: class ApiError extends Error { status = 500 },
+  getAuthMe: vi.fn(async () => ({ user_id: 'test-user', email: null, role: 'MERCHANT', has_merchant_profile: true, has_consumer_profile: false })),
   getMyProfile: vi.fn(async () => ({ owner_name: 'Asha Rao', business_name: 'Asha Stores', business_type: 'retail' })),
   getCurrentConsents: vi.fn(async () => []),
   getConsentHistory: vi.fn(async () => []),
@@ -33,6 +34,7 @@ describe('mobile navigation', () => {
   })
 
   it('keeps all destinations reachable through an accessible mobile menu', async () => {
+    window.history.pushState({}, '', '/merchant')
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 })
     render(<App />)
     await screen.findByRole('heading', { name: /welcome/i })

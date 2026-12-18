@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class AIStatusRead(BaseModel):
@@ -57,6 +57,24 @@ class ProtectionExplanationResponse(BaseModel):
     key_exclusions: list[str]
     ineligibility_reason: str | None = None
     missing_information: list[str]
+    disclaimer: str
+    ai_generated: bool
+    is_simulated: bool
+    provider: str
+    model: str
+
+
+class AssistantQuestionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    question: str = Field(..., min_length=2, max_length=1000)
+
+
+class AssistantAnswerResponse(BaseModel):
+    answer: str
+    grounded_facts: list[str]
+    uncertainty_notes: list[str]
+    suggested_next_steps: list[str]
     disclaimer: str
     ai_generated: bool
     is_simulated: bool

@@ -167,3 +167,11 @@ Successful state sequence: `SIMULATION_REQUESTED → SIMULATED_POLICY_CREATED �
 - `GET /api/v1/ai/status` — Authenticated AI readiness check (`mode`, `provider`, `model`, `available`, `status_label`, `is_simulated`, `last_success_at`, `last_error_at`, `last_error`). Never exposes API keys.
 - `POST /api/v1/ai/restocking-analysis` — Authenticated, consent-gated (`payment_event_processing`, `restocking_detection`), merchant-scoped AI pattern analysis for an evaluated `payment_event_id` (and optional confirmed `invoice_id`). Returns `503` if real AI is unavailable.
 - `POST /api/v1/ai/protection-explanation` — Authenticated, consent-gated (`invoice_processing`, `insurance_offer_notifications`), merchant-scoped AI explanation for a `quote_id` strictly grounded in deterministic eligibility and quote snapshots. Returns `503` if real AI is unavailable.
+- `POST /api/v1/ai/merchant-assistant` — `MERCHANT`-role-gated, consent-checked conversational assistant grounded strictly in the authenticated merchant's records and approved demo catalogue.
+- `POST /api/v1/ai/consumer-assistant` — `CONSUMER`-role-gated educational assistant grounded in approved terminology and Phase 2 scope limits.
+
+### Role, Consumer & Admin Portal Endpoints
+- `GET /api/v1/auth/me` — Returns `{ user_id, email, role, has_merchant_profile, has_consumer_profile }`.
+- `POST /api/v1/auth/role` — Assigns `MERCHANT` or `CONSUMER` role (`ADMIN` is rejected with `403`).
+- `GET/POST/PATCH /api/v1/consumer/profile`, `GET/POST /api/v1/consumer/consents`, `POST /api/v1/consumer/consents/{id}/revoke`, `GET /api/v1/consumer/catalogue`, `GET /api/v1/consumer/history` — `CONSUMER`-role-gated Phase 2 portal endpoints.
+- `GET /api/v1/admin/{overview,merchants,consumers,ai-monitoring,invoices,catalogue,quotes,audit-logs,settings}` and `POST /api/v1/admin/ai-summary` — `ADMIN`-role-gated operational telemetry without exposing raw invoice contents or secrets.

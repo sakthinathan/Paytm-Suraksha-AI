@@ -1,19 +1,23 @@
 import { useState, type FormEvent } from 'react'
-import { ArrowUpRight, LockKeyhole } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, LockKeyhole } from 'lucide-react'
 import type { AuthSession } from '../services/auth'
-import { BrandMark, DemoDisclaimerBanner } from './ui'
+import type { PortalRole } from '../types/merchant'
+import { navigate } from '../utils/router'
+import { BrandLogo, DemoDisclaimerBanner } from './ui'
 
 type Props = {
+  initialMode?: 'login' | 'register'
   supabaseAvailable: boolean
   devAuthEnabled: boolean
   onLogin: (email: string, password: string) => Promise<AuthSession>
-  onRegister: (email: string, password: string) => Promise<AuthSession>
-  onDevLogin: () => Promise<AuthSession>
+  onRegister: (email: string, password: string, role: Extract<PortalRole, 'MERCHANT' | 'CONSUMER'>) => Promise<AuthSession>
+  onDevLogin: (role?: PortalRole) => Promise<AuthSession>
   onAuthenticated: (session: AuthSession) => void
 }
 
-export function AuthScreen({ supabaseAvailable, devAuthEnabled, onLogin, onRegister, onDevLogin, onAuthenticated }: Props) {
-  const [mode, setMode] = useState<'login' | 'register'>('login')
+export function AuthScreen({ initialMode = 'login', supabaseAvailable, devAuthEnabled, onLogin, onRegister, onDevLogin, onAuthenticated }: Props) {
+  const [mode, setMode] = useState<'login' | 'register'>(initialMode)
+  const [selectedRole, setSelectedRole] = useState<Extract<PortalRole, 'MERCHANT' | 'CONSUMER'>>('MERCHANT')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -23,8 +27,11 @@ export function AuthScreen({ supabaseAvailable, devAuthEnabled, onLogin, onRegis
     setError('')
     const form = new FormData(event.currentTarget)
     try {
-      const action = mode === 'login' ? onLogin : onRegister
-      onAuthenticated(await action(String(form.get('email')), String(form.get('password'))))
+      const session =
+        mode === 'login'
+          ? await onLogin(String(form.get('email')), String(form.get('password')))
+          : await onRegister(String(form.get('email')), String(form.get('password')), selectedRole)
+      onAuthenticated(session)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Authentication failed.')
     } finally {
@@ -32,11 +39,11 @@ export function AuthScreen({ supabaseAvailable, devAuthEnabled, onLogin, onRegis
     }
   }
 
-  async function localLogin() {
+  async function localLogin(role: PortalRole = 'MERCHANT') {
     setBusy(true)
     setError('')
     try {
-      onAuthenticated(await onDevLogin())
+      onAuthenticated(await onDevLogin(role))
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Local sign in failed.')
     } finally {
@@ -47,9 +54,14 @@ export function AuthScreen({ supabaseAvailable, devAuthEnabled, onLogin, onRegis
   return (
     <main className="welcome-shell">
       <section className="welcome-card auth-card">
-        <BrandMark />
+        <div className="auth-top-bar">
+          <BrandLogo />
+          <button type="button" className="btn-ghost btn-sm" onClick={() => navigate('/')}>
+            <ArrowLeft size={14} /> Home
+          </button>
+        </div>
         <div className="welcome-copy">
-          <span className="eyebrow">MERCHANT ACCOUNT</span>
+          <span className="eyebrow">PORTAL ACCESS</span>
           <h1>
             {mode === 'login' ? (
               <>
@@ -76,6 +88,7 @@ export function AuthScreen({ supabaseAvailable, devAuthEnabled, onLogin, onRegis
               onClick={() => {
                 setMode('login')
                 setError('')
+                navigate('/login')
               }}
             >
               Sign in
@@ -86,11 +99,31 @@ export function AuthScreen({ supabaseAvailable, devAuthEnabled, onLogin, onRegis
               onClick={() => {
                 setMode('register')
                 setError('')
+                navigate('/register')
               }}
             >
               Create account
             </button>
           </div>
+
+          {mode === 'register' && (
+            <div className="role-selector" role="group" aria-label="Account role">
+              <button
+                type="button"
+                className={selectedRole === 'MERCHANT' ? 'role-pill active' : 'role-pill'}
+                onClick={() => setSelectedRole('MERCHANT')}
+              >
+                Merchant Portal
+              </button>
+              <button
+                type="button"
+                className={selectedRole === 'CONSUMER' ? 'role-pill active' : 'role-pill'}
+                onClick={() => setSelectedRole('CONSUMER')}
+              >
+                Consumer Portal (Phase 2)
+              </button>
+            </div>
+          )}
 
           {supabaseAvailable ? (
             <form className="onboard-form" onSubmit={submit}>
@@ -126,9 +159,19 @@ export function AuthScreen({ supabaseAvailable, devAuthEnabled, onLogin, onRegis
             <div className="dev-auth">
               <span>LOCAL DEVELOPMENT ONLY</span>
               <p>This temporary identity mode is explicitly enabled for local work.</p>
-              <button className="outline-button" type="button" disabled={busy} onClick={localLogin}>
-                Continue with local demo identity
-              </button>
+              <div className="dev-auth-actions">
+                <button className="outline-button" type="button" disabled={busy} onClick={() => localLogin('MERCHANT')}>
+                  Continue with local demo identity
+                </button>
+                <div className="dev-role-row">
+                  <button className="btn-secondary btn-sm" type="button" disabled={busy} onClick={() => localLogin('CONSUMER')}>
+                    Local Consumer
+                  </button>
+                  <button className="btn-secondary btn-sm" type="button" disabled={busy} onClick={() => localLogin('ADMIN')}>
+                    Local Admin
+                  </button>
+                </div>
+              </div>
             </div>
           )}
         </div>

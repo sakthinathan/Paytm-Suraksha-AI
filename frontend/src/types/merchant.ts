@@ -133,3 +133,190 @@ export interface ProtectionAIExplanation {
   provider: string
   model: string
 }
+
+export type PortalRole = 'MERCHANT' | 'CONSUMER' | 'ADMIN'
+
+export interface AuthMe {
+  user_id: string
+  email: string | null
+  role: PortalRole
+  has_merchant_profile: boolean
+  has_consumer_profile: boolean
+}
+
+export interface AssistantAnswer {
+  answer: string
+  grounded_facts: string[]
+  uncertainty_notes: string[]
+  suggested_next_steps: string[]
+  disclaimer: string
+  ai_generated: boolean
+  is_simulated: boolean
+  provider: string
+  model: string
+}
+
+export interface ConsumerProfile {
+  id: string
+  auth_user_id: string
+  full_name: string
+  email: string | null
+  phone: string | null
+  city: string
+  preferred_language: string
+  status: string
+}
+
+export interface ConsumerConsent {
+  id: string
+  consent_type: 'education_personalization' | 'ai_assistant_processing' | 'product_discovery_updates'
+  purpose: string
+  status: 'granted' | 'revoked'
+  consent_text_version: string
+  granted_at: string
+  revoked_at: string | null
+}
+
+export interface ConsumerCatalogueResponse {
+  scope_notice: string
+  illustrative_concepts: Array<{
+    id: string
+    code: string
+    name: string
+    description: string
+    availability: string
+  }>
+}
+
+export interface ConsumerHistoryResponse {
+  demo_label: string
+  items: Array<{
+    id: string
+    title: string
+    summary: string
+    status: string
+  }>
+}
+
+export interface AdminOverview {
+  metrics_note: string
+  counts: {
+    merchants: number
+    synthetic_demo_merchants: number
+    consumers: number
+    invoices: number
+    failed_invoices: number
+    restocking_signals: number
+    quotes: number
+    simulated_policies: number
+  }
+  ai: {
+    request_count: number
+    success_count: number
+    failure_count: number
+    avg_latency_ms: number
+    recent_errors: Array<{ timestamp: string; error: string }>
+  }
+}
+
+export interface AdminMerchantRow {
+  id: string
+  business_name: string
+  business_type: string
+  city: string
+  state: string
+  status: string
+  active_consents: number
+  invoice_count: number
+  created_at: string
+}
+
+export interface AdminConsumerRow {
+  id: string
+  city: string
+  preferred_language: string
+  status: string
+  active_consents: number
+  created_at: string
+}
+
+export interface AdminAIMonitoring {
+  provider: string
+  model: string
+  mode: string
+  available: boolean
+  status_label: string
+  reason: string
+  last_success_at: string | null
+  last_error_at: string | null
+  last_error: string | null
+  telemetry: AdminOverview['ai']
+}
+
+export interface AdminInvoiceRow {
+  id: string
+  merchant_id: string
+  content_type: string
+  file_size_bytes: number
+  extraction_status: string
+  confirmed: boolean
+  failure_reason: string | null
+  created_at: string
+}
+
+export interface AdminCatalogueRow {
+  id: string
+  code: string
+  name: string
+  description: string
+  is_active: boolean
+  version_count: number
+  demo_only: boolean
+}
+
+export interface AdminQuoteRow {
+  id: string
+  merchant_id: string
+  status: string
+  rule_version: string
+  calculation_version: string
+  eligibility_status: string | null
+  indicative_premium: string | null
+  non_binding: boolean
+  created_at: string
+}
+
+export interface AdminAuditRow {
+  id: string
+  source: string
+  actor_auth_user_id: string
+  action: string
+  entity_type: string
+  created_at: string
+}
+
+export interface AdminSettings {
+  app_name: string
+  app_env: string
+  log_level: string
+  ai_mode: string
+  ai_provider: string
+  ai_available: boolean
+  invoice_storage_provider: string
+  dev_auth_enabled: boolean
+  api_rate_limit_per_minute: number
+  auth_rate_limit_per_minute: number
+  metrics_enabled: boolean
+  secrets_exposed: boolean
+}
+
+export interface AdminAISummary {
+  operational_summary: string
+  key_observations: string[]
+  recommended_checks: string[]
+  disclaimer: string
+  ai_generated: boolean
+  is_simulated: boolean
+  provider: string
+  model: string
+}
