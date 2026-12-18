@@ -115,5 +115,6 @@ Real payment collection, premium collection, insurer integration, policy issuanc
 
 ### Multi-Portal RBAC & Migration `0008`
 - Migration `0008_user_roles_and_portals` adds `user_roles`, `consumer_profiles`, `consumer_consents`, and append-only `platform_audit_logs` (protected by PostgreSQL & SQLite triggers), and backfills existing `merchants` rows into `user_roles` as `MERCHANT`.
-- Public role assignment (`POST /api/v1/auth/role`) rejects `ADMIN` with `403`. Admin privileges are granted only via backend `ADMIN_USER_IDS` or database `user_roles`.
+- Public role assignment (`POST /api/v1/auth/role`) rejects `ADMIN` with `403`. Admin privileges are granted only via backend `ADMIN_USER_IDS` or `python -m app.admin_provision grant --user-id <UUID>`.
 - `"Failed to fetch"` root cause resolved by expanding default development `CORS_ORIGINS` (`localhost` and `127.0.0.1` ports `5173`/`5174`/`4173`) and normalizing network/session/AI errors in `frontend/src/services/api.ts` with retry actions.
+- See [Staging Verification Report](STAGING_VERIFICATION_REPORT.md) and `frontend/.env.staging.example` for Task 012 staging verification status and remaining external credential blockers.
