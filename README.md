@@ -134,3 +134,7 @@ curl -H "Authorization: Bearer <TOKEN>" http://127.0.0.1:8000/api/v1/ai/status
 - `/merchant/*` — Primary 8-stage Merchant Portal + contextual **Merchant AI Assistant** (`POST /api/v1/ai/merchant-assistant`)
 - `/consumer/*` — Separate Consumer Portal architecture (Phase 2 educational placeholder + **Consumer AI Assistant**; no personal/health/life insurance products offered)
 - `/admin/*` — RBAC-protected internal operations dashboard (metrics, AI monitoring, privacy-safe invoice statuses, append-only audit logs, safe system settings without secret exposure, AI operational summary)
+
+## Free Cloud Deployment
+
+See [Free Cloud Deployment Runbook](docs/FREE_CLOUD_DEPLOYMENT.md) for Vercel Hobby (`frontend/vercel.json`), Render Free (`render.yaml`), and Supabase Free setup instructions.
