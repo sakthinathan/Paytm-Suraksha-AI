@@ -285,6 +285,20 @@ test('complete 8-step end-to-end merchant demo journey', async ({ page }, testIn
     if (path === '/api/v1/simulations/policies') {
       return respond({ policy_status: 'SIMULATED_POLICY_HISTORY', simulation: true, is_real_policy: false, coverage_is_active: false, policies })
     }
+    if (path === '/api/v1/ai/status') {
+      return respond({
+        mode: 'simulated',
+        provider: 'MOCK_PROVIDER',
+        model: 'simulated-demo-v1',
+        available: true,
+        status_label: 'SIMULATED_DEMO',
+        reason: 'Explicit SIMULATED DEMO MODE active (not real AI).',
+        is_simulated: true,
+        last_success_at: null,
+        last_error_at: null,
+        last_error: null,
+      })
+    }
 
     return respond([])
   })

@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     invoice_storage_bucket: str = "invoices-demo"
     invoice_max_file_size_bytes: int = 10 * 1024 * 1024
     invoice_max_pdf_pages: int = 10
+    ai_mode: str = "auto"
     invoice_extraction_provider: str = "mock"
     invoice_extraction_model: str = ""
     invoice_extraction_timeout_seconds: float = 60.0
@@ -105,6 +106,10 @@ class Settings(BaseSettings):
             raise ValueError(
                 "SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required for Supabase Storage"
             )
+        if self.ai_mode.lower() not in {"auto", "real", "simulated"}:
+            raise ValueError("AI_MODE must be auto, real or simulated")
+        if self.ai_mode.lower() == "simulated" and environment == "production":
+            raise ValueError("SIMULATED AI_MODE is not permitted in production")
         if self.invoice_extraction_provider not in {"mock", "openai"}:
             raise ValueError("INVOICE_EXTRACTION_PROVIDER must be mock or openai")
         if self.invoice_extraction_provider == "openai" and (
@@ -114,6 +119,18 @@ class Settings(BaseSettings):
                 "OPENAI_API_KEY and INVOICE_EXTRACTION_MODEL are required for OpenAI extraction"
             )
         return self
+
+    @property
+    def resolved_ai_mode(self) -> str:
+        mode = self.ai_mode.lower()
+        if mode in {"real", "simulated"}:
+            return mode
+        if self.invoice_extraction_provider == "openai" or self.app_env.lower() in {
+            "staging",
+            "production",
+        }:
+            return "real"
+        return "simulated"
 
     @property
     def cors_origin_list(self) -> list[str]:

@@ -6,7 +6,7 @@ import { confirmInvoice, getInvoices, processInvoice, rejectInvoice, reviewInvoi
 
 vi.mock('../services/api', () => ({
   ApiError: class ApiError extends Error { constructor(message: string, readonly status: number) { super(message) } },
-  confirmInvoice: vi.fn(), downloadInvoiceFile: vi.fn(), getInvoices: vi.fn(), processInvoice: vi.fn(), rejectInvoice: vi.fn(), reviewInvoice: vi.fn(), uploadInvoice: vi.fn(),
+  confirmInvoice: vi.fn(), downloadInvoiceFile: vi.fn(), getAIStatus: vi.fn(async () => ({ mode: 'simulated', provider: 'MOCK_PROVIDER', model: 'simulated-demo-v1', available: true, status_label: 'SIMULATED_DEMO', reason: 'Simulated demo mode', is_simulated: true, last_success_at: null, last_error_at: null, last_error: null })), getInvoices: vi.fn(), processInvoice: vi.fn(), rejectInvoice: vi.fn(), reviewInvoice: vi.fn(), uploadInvoice: vi.fn(),
 }))
 const data: InvoiceData = {
   header: { supplier_name: null, supplier_gstin: null, invoice_number: null, invoice_date: null, merchant_name: null, merchant_gstin: null, currency: null, subtotal: null, taxable_amount: null, cgst: null, sgst: null, igst: null, other_charges: null, total_amount: null, purchase_category: null },

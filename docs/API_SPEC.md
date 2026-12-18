@@ -161,3 +161,9 @@ Successful state sequence: `SIMULATION_REQUESTED → SIMULATED_POLICY_CREATED �
 - API requests receive a UUID `X-Request-ID` response header. A caller-supplied ID is accepted only when it parses as a UUID; otherwise a new UUID is generated. JSON logs exclude request bodies, query strings and authorization headers.
 - API paths use configurable per-process rate limits: `API_RATE_LIMIT_PER_MINUTE` (default 120) and `AUTH_RATE_LIMIT_PER_MINUTE` (default 12 for profile creation), over `RATE_LIMIT_WINDOW_SECONDS` (default 60). A limited request returns 429 and `Retry-After`. These in-memory counters are not shared across workers; public deployments must add trusted ingress throttling.
 
+
+
+### AI Service Endpoints (Task 010)
+- `GET /api/v1/ai/status` — Authenticated AI readiness check (`mode`, `provider`, `model`, `available`, `status_label`, `is_simulated`, `last_success_at`, `last_error_at`, `last_error`). Never exposes API keys.
+- `POST /api/v1/ai/restocking-analysis` — Authenticated, consent-gated (`payment_event_processing`, `restocking_detection`), merchant-scoped AI pattern analysis for an evaluated `payment_event_id` (and optional confirmed `invoice_id`). Returns `503` if real AI is unavailable.
+- `POST /api/v1/ai/protection-explanation` — Authenticated, consent-gated (`invoice_processing`, `insurance_offer_notifications`), merchant-scoped AI explanation for a `quote_id` strictly grounded in deterministic eligibility and quote snapshots. Returns `503` if real AI is unavailable.

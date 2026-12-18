@@ -112,3 +112,16 @@ cd backend
 - Local file storage is restricted to development and tests. Production must use a private Supabase Storage bucket; production ingress should also enforce a 10 MB request-body limit.
 - No custom password storage, real payment processing, insurer-approved products, real underwriting/pricing, binding offers, checkout, real policy issuance or actual coverage are implemented. Indicative premium math and the 30-day simulated record lifetime are demo logic only.
 - Production settings require PostgreSQL, explicit HTTPS CORS origins, HTTPS Supabase configuration, and private Supabase invoice storage. Configure these values through a managed secret store; do not deploy the development `.env.example` values. API/auth throttles are process-local; public deployments need shared ingress limits, a non-owner runtime DB role, alerting, backup/restore, retention/deletion, and verified legacy merchant linking.
+
+
+## AI Core Engine and Modes (Task 010)
+
+Paytm Suraksha AI supports two explicitly distinguishable modes (see [AI Architecture](docs/AI_ARCHITECTURE.md)):
+
+- **REAL AI MODE** (`AI_MODE=real`, mandatory in `staging`/`production`): Requires `OPENAI_API_KEY` and `INVOICE_EXTRACTION_MODEL` (`INVOICE_EXTRACTION_PROVIDER=openai`). Processes invoices via OpenAI multimodal Responses API and generates structured restocking/protection explanations. Never silently falls back to mock AI; if unavailable, AI-dependent operations return `502`/`503` while account, consent, and saved history remain accessible.
+- **SIMULATED DEMO MODE** (`AI_MODE=simulated` in `development`/`test`, forbidden in `production`): Uses deterministic synthetic fixtures (`MOCK_PROVIDER`) and clearly labels all outputs `SIMULATED`.
+
+Verify AI readiness via:
+```bash
+curl -H "Authorization: Bearer <TOKEN>" http://127.0.0.1:8000/api/v1/ai/status
+```

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { ApiError, dismissInsuranceQuote, getInsuranceProducts, getInsuranceQuotes, getInsuranceSignals, getInvoice, getInvoices, previewInsuranceQuote, saveInsuranceQuote } from '../services/api'
-import type { InsuranceProduct, Invoice, QuotePreview, RestockingSignal } from '../types/merchant'
+import { ApiError, dismissInsuranceQuote, explainProtectionWithAI, getInsuranceProducts, getInsuranceQuotes, getInsuranceSignals, getInvoice, getInvoices, previewInsuranceQuote, saveInsuranceQuote } from '../services/api'
+import type { InsuranceProduct, Invoice, ProtectionAIExplanation, QuotePreview, RestockingSignal } from '../types/merchant'
 import { SimulationWorkspace } from './SimulationWorkspace'
 
 type Props = { token: string; onManageConsent: () => void }
@@ -116,19 +116,37 @@ export function InsuranceWorkspace({ token, onManageConsent }: Props) {
       <p className="insurance-disclaimer">Eligibility and premium use versioned deterministic demo rules. A preview is not an insurance offer and does not activate cover.</p>
     </section>}
     {view === 'catalogue' && selected && !activeQuote && !busy && invoices.length === 0 && !error && <div className="muted-state">No confirmed invoice is available. Upload, review and confirm a purchase invoice before previewing eligibility.</div>}
-    {activeQuote && <QuoteCard quote={activeQuote} busy={busy} onSave={() => void updateStatus('save')} onDismiss={() => void updateStatus('dismiss')} onBack={() => { setActiveQuote(null); setView('quotes'); void openHistory() }} onContinue={() => { setSimulationQuoteId(activeQuote.quote_id); setView('policies'); setActiveQuote(null) }}/>}
+    {activeQuote && <QuoteCard token={token} quote={activeQuote} busy={busy} onSave={() => void updateStatus('save')} onDismiss={() => void updateStatus('dismiss')} onBack={() => { setActiveQuote(null); setView('quotes'); void openHistory() }} onContinue={() => { setSimulationQuoteId(activeQuote.quote_id); setView('policies'); setActiveQuote(null) }}/>}
     {view === 'quotes' && !activeQuote && <section className="insurance-detail-card"><h2>Quote preview history</h2>{loading ? <div className="muted-state" role="status">Loading quote previews…</div> : quotes.length === 0 ? <div className="muted-state">No quote previews saved yet.</div> : <div className="insurance-quote-list">{quotes.map(quote => <button className="insurance-quote-row" key={quote.quote_id} onClick={() => setActiveQuote(quote)}><span><b>{String(quote.product.name)}</b><small>{new Date(quote.created_at).toLocaleString()}</small></span><strong>{quote.premium ? money(quote.premium.final_indicative_premium) : 'Eligibility review'}</strong><span className={`insurance-quote-status ${quote.status.toLowerCase()}`}>{quote.status}</span></button>)}</div>}</section>}
     {view === 'policies' && <SimulationWorkspace token={token} initialQuoteId={simulationQuoteId} onManageConsent={onManageConsent}/>}
   </div>
 }
 
-function QuoteCard({ quote, busy, onSave, onDismiss, onBack, onContinue }: { quote: QuotePreview; busy: boolean; onSave: () => void; onDismiss: () => void; onBack: () => void; onContinue: () => void }) {
+function QuoteCard({ token, quote, busy, onSave, onDismiss, onBack, onContinue }: { token: string; quote: QuotePreview; busy: boolean; onSave: () => void; onDismiss: () => void; onBack: () => void; onContinue: () => void }) {
   const eligibility = quote.eligibility as { status?: string; reasons?: { code: string; message: string }[] }
   const product = quote.product as { name?: string; covered_risks?: string[]; exclusions?: string[]; deductible?: string; demo_status?: string }
+  const [aiExplanation, setAiExplanation] = useState<ProtectionAIExplanation | null>(null)
+  const [aiBusy, setAiBusy] = useState(false)
+  const [aiError, setAiError] = useState('')
+
+  async function requestAIExplanation() {
+    setAiBusy(true)
+    setAiError('')
+    try {
+      setAiExplanation(await explainProtectionWithAI(token, quote.quote_id))
+    } catch (reason) {
+      setAiError(reason instanceof Error ? reason.message : 'AI explanation is currently unavailable.')
+    } finally {
+      setAiBusy(false)
+    }
+  }
+
   return <section className="insurance-detail-card insurance-quote-result"><button className="text-button" onClick={onBack}>← Quote history</button><span className="insurance-demo-pill">DEMO PRODUCT</span><h2>{product.name ?? 'Illustrative insurance product'}</h2><p className="insurance-status-line">Eligibility: <b className={`eligibility-${(eligibility.status ?? 'needs_review').toLowerCase()}`}>{eligibility.status ?? 'NEEDS_REVIEW'}</b></p>
     {eligibility.reasons?.length ? <ul className="insurance-reasons">{eligibility.reasons.map(item => <li key={item.code}>{item.message}</li>)}</ul> : <p className="insurance-amount-note">The configured demo rules returned an eligible result for this preview.</p>}
     <h3>Illustrative premium</h3>{quote.premium ? <><strong className="insurance-price">{money(quote.premium.final_indicative_premium)}</strong><p>{quote.premium.explanation}</p><dl className="insurance-breakdown"><dt>Eligible sum insured</dt><dd>{money(quote.premium.eligible_sum_insured)}</dd><dt>Base rate</dt><dd>{quote.premium.base_rate_bps} bps</dd><dt>Category adjustment</dt><dd>{quote.premium.category_adjustment_bps} bps</dd><dt>Base premium before limits</dt><dd>{money(quote.premium.base_premium_before_limits)}</dd>{quote.premium.limit_adjustment && <><dt>Configured premium limit</dt><dd>{quote.premium.limit_adjustment.replace(/_/g, ' ').toLowerCase()}</dd></>}<dt>Base premium</dt><dd>{money(quote.premium.base_premium)}</dd>{quote.premium.tax_breakdown.map(tax => <><dt key={`${tax.name}-name`}>{tax.name} ({tax.rate_bps} bps)</dt><dd key={`${tax.name}-amount`}>{money(tax.amount)}</dd></>)}<dt>Calculation version</dt><dd>{quote.calculation_version}</dd></dl></> : <p>No premium was calculated because the result is not eligible or needs review.</p>}
-    <p className="insurance-expiry">Preview expires {new Date(quote.expires_at).toLocaleString()} · {quote.rule_version}</p><p className="insurance-disclaimer">ILLUSTRATIVE PREMIUM · This is not a binding insurance offer. No policy is issued and no payment is collected.</p><div className="insurance-quote-actions"><span className={`insurance-quote-status ${quote.status.toLowerCase()}`}>{quote.status}</span>{quote.status !== 'DISMISSED' && <><button className="outline-button" disabled={busy || quote.status === 'SAVED'} onClick={onSave}>{quote.status === 'SAVED' ? 'Saved' : 'Save preview'}</button><button className="text-button" disabled={busy} onClick={onDismiss}>Dismiss</button>{quote.status === 'SAVED' && eligibility.status === 'ELIGIBLE' && <button className="primary-button" onClick={onContinue}>Review simulation</button>}</>}</div>
+    <p className="insurance-expiry">Preview expires {new Date(quote.expires_at).toLocaleString()} · {quote.rule_version}</p><p className="insurance-disclaimer">ILLUSTRATIVE PREMIUM · This is not a binding insurance offer. No policy is issued and no payment is collected.</p><div className="insurance-quote-actions"><span className={`insurance-quote-status ${quote.status.toLowerCase()}`}>{quote.status}</span>{quote.status !== 'DISMISSED' && <><button className="outline-button" disabled={busy || quote.status === 'SAVED'} onClick={onSave}>{quote.status === 'SAVED' ? 'Saved' : 'Save preview'}</button><button className="text-button" disabled={busy} onClick={onDismiss}>Dismiss</button>{quote.status === 'SAVED' && eligibility.status === 'ELIGIBLE' && <button className="primary-button" onClick={onContinue}>Review simulation</button>}</>}<button className="outline-button" type="button" disabled={aiBusy} onClick={() => void requestAIExplanation()}>{aiBusy ? 'Generating explanation…' : 'Explain quote with AI'}</button></div>
+    {aiError && <div className="insurance-alert" role="alert">{aiError}</div>}
+    {aiExplanation && <div className="ai-insight-panel"><span className="insurance-demo-pill">{aiExplanation.is_simulated ? 'SIMULATED DEMO AI' : 'AI-GENERATED EXPLANATION'}</span><h4>AI Protection Summary ({aiExplanation.provider} · {aiExplanation.model})</h4><p>{aiExplanation.relevance_summary}</p>{aiExplanation.ineligibility_reason && <p><b>Why ineligible:</b> {aiExplanation.ineligibility_reason}</p>}<b>Coverage highlights</b><ul>{aiExplanation.coverage_highlights.map(item => <li key={item}>{item}</li>)}</ul><b>Key exclusions</b><ul>{aiExplanation.key_exclusions.map(item => <li key={item}>{item}</li>)}</ul>{aiExplanation.missing_information.length > 0 && <><b>Additional info needed</b><ul>{aiExplanation.missing_information.map(item => <li key={item}>{item}</li>)}</ul></>}<p className="insurance-disclaimer">{aiExplanation.disclaimer}</p></div>}
     <details><summary>Illustrative product coverage and exclusions</summary><h4>Covered demo risks</h4><ul>{product.covered_risks?.map(item => <li key={item}>{item}</li>)}</ul><h4>Exclusions</h4><ul>{product.exclusions?.map(item => <li key={item}>{item}</li>)}</ul><p>Deductible: {money(product.deductible)}</p></details>
   </section>
 }

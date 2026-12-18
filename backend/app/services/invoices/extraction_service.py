@@ -2,21 +2,28 @@ from datetime import UTC, datetime
 
 from app.core.config import Settings, get_settings
 from app.schemas.invoices import ExtractionMetadata, InvoiceDocumentData, InvoiceValidation
+from app.services.ai import AIService, AIUnavailableError
 from app.services.invoices.providers.base import (
     ExtractionResult,
     InvoiceExtractionProvider,
     ProviderError,
 )
-from app.services.invoices.providers.mock_provider import MockInvoiceProvider
-from app.services.invoices.providers.multimodal_provider import OpenAIMultimodalProvider
 from app.services.invoices.validation import validate_invoice
 
 
+class _AIServiceExtractionAdapter:
+    def __init__(self, settings: Settings | None = None):
+        self._ai = AIService(settings or get_settings())
+
+    def extract(self, content: bytes, content_type: str) -> ExtractionResult:
+        try:
+            return self._ai.extract_invoice(content, content_type)
+        except AIUnavailableError as exc:
+            raise ProviderError(str(exc)) from exc
+
+
 def get_extraction_provider(settings: Settings | None = None) -> InvoiceExtractionProvider:
-    settings = settings or get_settings()
-    if settings.invoice_extraction_provider == "openai":
-        return OpenAIMultimodalProvider(settings)
-    return MockInvoiceProvider()
+    return _AIServiceExtractionAdapter(settings)
 
 
 def extract_invoice(

@@ -1,0 +1,64 @@
+"""Schemas for AI status, restocking analysis, and protection explanation endpoints."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict
+
+
+class AIStatusRead(BaseModel):
+    mode: str
+    provider: str
+    model: str
+    available: bool
+    status_label: str
+    reason: str
+    is_simulated: bool
+    last_success_at: datetime | None = None
+    last_error_at: datetime | None = None
+    last_error: str | None = None
+
+
+class RestockingAnalysisRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    payment_event_id: uuid.UUID
+    invoice_id: uuid.UUID | None = None
+
+
+class RestockingAnalysisResponse(BaseModel):
+    payment_event_id: uuid.UUID
+    deterministic_decision: str
+    rule_version: str
+    pattern_summary: str
+    reasoning: str
+    uncertainty_notes: list[str]
+    missing_context: list[str]
+    ai_generated: bool
+    is_simulated: bool
+    provider: str
+    model: str
+
+
+class ProtectionExplanationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    quote_id: uuid.UUID
+
+
+class ProtectionExplanationResponse(BaseModel):
+    quote_id: uuid.UUID
+    eligibility_status: str
+    indicative_premium: str | None = None
+    relevance_summary: str
+    coverage_highlights: list[str]
+    key_exclusions: list[str]
+    ineligibility_reason: str | None = None
+    missing_information: list[str]
+    disclaimer: str
+    ai_generated: bool
+    is_simulated: bool
+    provider: str
+    model: str
