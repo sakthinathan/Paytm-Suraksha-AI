@@ -15,7 +15,12 @@ class Settings(BaseSettings):
     database_pool_timeout_seconds: float = 30.0
     database_pool_recycle_seconds: int = 1800
     database_connect_timeout_seconds: int = 5
-    cors_origins: str = "http://localhost:5173"
+    cors_origins: str = (
+        "http://localhost:5173,http://127.0.0.1:5173,"
+        "http://localhost:5174,http://127.0.0.1:5174,"
+        "http://localhost:4173,http://127.0.0.1:4173"
+    )
+    admin_user_ids: str = ""
     supabase_url: str = ""
     supabase_anon_key: str = ""
     supabase_service_role_key: str = ""
@@ -135,6 +140,10 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def admin_user_id_set(self) -> set[str]:
+        return {uid.strip().lower() for uid in self.admin_user_ids.split(",") if uid.strip()}
 
     @property
     def sqlalchemy_database_url(self) -> str:

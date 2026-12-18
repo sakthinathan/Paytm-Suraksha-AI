@@ -23,6 +23,8 @@ test('auth, navigation, key screens and responsive layouts', async ({ page }, te
     const path = new URL(request.url()).pathname
     if (request.method() === 'OPTIONS') {
       await route.fulfill({ status: 204, headers: corsHeaders })
+    } else if (path === '/api/v1/auth/me') {
+      await route.fulfill({ json: { user_id: '00000000-0000-4000-8000-000000000001', email: null, role: 'MERCHANT', has_merchant_profile: hasProfile, has_consumer_profile: false }, headers: corsHeaders })
     } else if (path === '/api/v1/auth/profile' && request.method() === 'POST') {
       hasProfile = true
       await route.fulfill({ json: merchant, status: 201, headers: corsHeaders })
@@ -39,7 +41,7 @@ test('auth, navigation, key screens and responsive layouts', async ({ page }, te
     }
   })
 
-  await page.goto('/')
+  await page.goto('/login')
   await expect(page.getByRole('button', { name: 'Create account' })).toBeVisible()
   await page.getByRole('button', { name: 'Create account' }).click()
   await expect(page.getByRole('heading', { name: /Start with/ })).toBeVisible()

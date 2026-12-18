@@ -125,3 +125,12 @@ Verify AI readiness via:
 ```bash
 curl -H "Authorization: Bearer <TOKEN>" http://127.0.0.1:8000/api/v1/ai/status
 ```
+
+## Multi-Portal Architecture & RBAC (`suraksh(AI)`)
+
+`suraksh(AI)` ("Intelligent protection for every merchant", Team DATA NOVA) provides:
+- `/` — Public landing page (no login required)
+- `/login` & `/register` — Role-aware authentication (`MERCHANT` or `CONSUMER`; `ADMIN` registration is blocked publicly and granted only via backend `ADMIN_USER_IDS` or `user_roles`)
+- `/merchant/*` — Primary 8-stage Merchant Portal + contextual **Merchant AI Assistant** (`POST /api/v1/ai/merchant-assistant`)
+- `/consumer/*` — Separate Consumer Portal architecture (Phase 2 educational placeholder + **Consumer AI Assistant**; no personal/health/life insurance products offered)
+- `/admin/*` — RBAC-protected internal operations dashboard (metrics, AI monitoring, privacy-safe invoice statuses, append-only audit logs, safe system settings without secret exposure, AI operational summary)

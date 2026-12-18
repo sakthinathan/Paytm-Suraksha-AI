@@ -10,8 +10,11 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.api.admin import router as admin_router
 from app.api.ai import router as ai_router
+from app.api.auth_roles import router as auth_roles_router
 from app.api.consents import router as consents_router
+from app.api.consumer import router as consumer_router
 from app.api.events import router as events_router
 from app.api.insurance import router as insurance_router
 from app.api.invoices import router as invoices_router
@@ -73,6 +76,7 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
 )
+app.include_router(auth_roles_router)
 app.include_router(merchants_router)
 app.include_router(consents_router)
 app.include_router(events_router)
@@ -80,6 +84,8 @@ app.include_router(invoices_router)
 app.include_router(insurance_router)
 app.include_router(simulations_router)
 app.include_router(ai_router)
+app.include_router(consumer_router)
+app.include_router(admin_router)
 
 
 @app.exception_handler(Exception)

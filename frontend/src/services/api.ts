@@ -1,4 +1,47 @@
-import type { AIStatus, ConsentRecord, ConsentType, CurrentConsent, EligibilityDecision, EligibilityRequest, EventSummary, EventType, InsuranceProduct, Invoice, InvoiceData, InvoiceExtraction, Merchant, MerchantCreate, MerchantUpdate, PaymentCategory, PaymentEvent, ProtectionAIExplanation, QuotePreview, RestockingAIAnalysis, RestockingSignal, RiskEvent, SimulatedPolicy, SimulatedPolicyEventList, SimulatedPolicyHistory } from '../types/merchant'
+import type {
+  AIStatus,
+  AdminAIMonitoring,
+  AdminAISummary,
+  AdminAuditRow,
+  AdminCatalogueRow,
+  AdminConsumerRow,
+  AdminInvoiceRow,
+  AdminMerchantRow,
+  AdminOverview,
+  AdminQuoteRow,
+  AdminSettings,
+  AssistantAnswer,
+  AuthMe,
+  ConsentRecord,
+  ConsentType,
+  ConsumerCatalogueResponse,
+  ConsumerConsent,
+  ConsumerHistoryResponse,
+  ConsumerProfile,
+  CurrentConsent,
+  EligibilityDecision,
+  EligibilityRequest,
+  EventSummary,
+  EventType,
+  InsuranceProduct,
+  Invoice,
+  InvoiceData,
+  InvoiceExtraction,
+  Merchant,
+  MerchantCreate,
+  MerchantUpdate,
+  PaymentCategory,
+  PaymentEvent,
+  PortalRole,
+  ProtectionAIExplanation,
+  QuotePreview,
+  RestockingAIAnalysis,
+  RestockingSignal,
+  RiskEvent,
+  SimulatedPolicy,
+  SimulatedPolicyEventList,
+  SimulatedPolicyHistory,
+} from '../types/merchant'
 
 const baseUrl = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000'
 
@@ -7,14 +50,25 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, token: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${baseUrl}${path}`, {
-    ...init,
-    headers: { ...(init?.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), Authorization: `Bearer ${token}`, ...init?.headers },
-  })
+  let response: Response
+  try {
+    response = await fetch(`${baseUrl}${path}`, {
+      ...init,
+      headers: { ...(init?.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), Authorization: `Bearer ${token}`, ...init?.headers },
+    })
+  } catch {
+    throw new ApiError('Unable to connect to the server. Please try again.', 0, { code: 'network_error' })
+  }
   if (!response.ok) {
     const body = await response.json().catch(() => null) as { detail?: string | Record<string, unknown> } | null
     const detail = body?.detail
     const payload = typeof detail === 'object' && detail ? detail : {}
+    if (response.status === 401) {
+      throw new ApiError('Your session has expired. Please sign in again.', 401, payload)
+    }
+    if (response.status === 503 && payload.code === 'ai_unavailable') {
+      throw new ApiError('AI processing is temporarily unavailable. Your data has been preserved.', 503, payload)
+    }
     const message = typeof detail === 'string' ? detail : typeof payload.message === 'string' ? payload.message : `Request failed (${response.status})`
     throw new ApiError(message, response.status, payload)
   }
@@ -82,7 +136,45 @@ export const reviewInvoice = (token: string, invoiceId: string, payload: Invoice
 export const confirmInvoice = (token: string, invoiceId: string) => request<Invoice>(`/api/v1/invoices/${invoiceId}/confirm`, token, { method: 'POST' })
 export const rejectInvoice = (token: string, invoiceId: string, reason: string) => request<Invoice>(`/api/v1/invoices/${invoiceId}/reject`, token, { method: 'POST', body: JSON.stringify({ reason }) })
 export async function downloadInvoiceFile(token: string, invoiceId: string) {
-  const response = await fetch(`${baseUrl}/api/v1/invoices/${invoiceId}/file`, { headers: { Authorization: `Bearer ${token}` } })
+  let response: Response
+  try {
+    response = await fetch(`${baseUrl}/api/v1/invoices/${invoiceId}/file`, { headers: { Authorization: `Bearer ${token}` } })
+  } catch {
+    throw new ApiError('Unable to connect to the server. Please try again.', 0, { code: 'network_error' })
+  }
   if (!response.ok) throw new ApiError(`Request failed (${response.status})`, response.status)
   return response.blob()
 }
+
+export const getAuthMe = (token: string) => request<AuthMe>('/api/v1/auth/me', token)
+export const assignAuthRole = (token: string, role: Extract<PortalRole, 'MERCHANT' | 'CONSUMER'>) =>
+  request<AuthMe>('/api/v1/auth/role', token, { method: 'POST', body: JSON.stringify({ role }) })
+
+export const askMerchantAssistant = (token: string, question: string) =>
+  request<AssistantAnswer>('/api/v1/ai/merchant-assistant', token, { method: 'POST', body: JSON.stringify({ question }) })
+export const askConsumerAssistant = (token: string, question: string) =>
+  request<AssistantAnswer>('/api/v1/ai/consumer-assistant', token, { method: 'POST', body: JSON.stringify({ question }) })
+
+export const getConsumerProfile = (token: string) => request<ConsumerProfile>('/api/v1/consumer/me', token)
+export const createConsumerProfile = (token: string, payload: { full_name: string; city: string; phone?: string; preferred_language: string }) =>
+  request<ConsumerProfile>('/api/v1/consumer/profile', token, { method: 'POST', body: JSON.stringify(payload) })
+export const updateConsumerProfile = (token: string, payload: { full_name?: string; city?: string; phone?: string; preferred_language?: string }) =>
+  request<ConsumerProfile>('/api/v1/consumer/profile', token, { method: 'PATCH', body: JSON.stringify(payload) })
+export const getConsumerConsents = (token: string) => request<ConsumerConsent[]>('/api/v1/consumer/consents', token)
+export const grantConsumerConsent = (token: string, consentType: ConsumerConsent['consent_type']) =>
+  request<ConsumerConsent>('/api/v1/consumer/consents', token, { method: 'POST', body: JSON.stringify({ consent_type: consentType, consent_text_version: 'v1' }) })
+export const revokeConsumerConsent = (token: string, consentId: string) =>
+  request<ConsumerConsent>(`/api/v1/consumer/consents/${consentId}/revoke`, token, { method: 'POST' })
+export const getConsumerCatalogue = (token: string) => request<ConsumerCatalogueResponse>('/api/v1/consumer/catalogue', token)
+export const getConsumerHistory = (token: string) => request<ConsumerHistoryResponse>('/api/v1/consumer/history', token)
+
+export const getAdminOverview = (token: string) => request<AdminOverview>('/api/v1/admin/overview', token)
+export const getAdminMerchants = (token: string) => request<AdminMerchantRow[]>('/api/v1/admin/merchants', token)
+export const getAdminConsumers = (token: string) => request<AdminConsumerRow[]>('/api/v1/admin/consumers', token)
+export const getAdminAIMonitoring = (token: string) => request<AdminAIMonitoring>('/api/v1/admin/ai-monitoring', token)
+export const getAdminInvoices = (token: string) => request<AdminInvoiceRow[]>('/api/v1/admin/invoices', token)
+export const getAdminCatalogue = (token: string) => request<AdminCatalogueRow[]>('/api/v1/admin/catalogue', token)
+export const getAdminQuotes = (token: string) => request<AdminQuoteRow[]>('/api/v1/admin/quotes', token)
+export const getAdminAuditLogs = (token: string) => request<AdminAuditRow[]>('/api/v1/admin/audit-logs', token)
+export const getAdminSettings = (token: string) => request<AdminSettings>('/api/v1/admin/settings', token)
+export const generateAdminAISummary = (token: string) => request<AdminAISummary>('/api/v1/admin/ai-summary', token, { method: 'POST' })

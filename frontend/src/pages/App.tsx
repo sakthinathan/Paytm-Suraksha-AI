@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { Clock3, CreditCard, FileText, LogOut, ShieldCheck, Store, UserRound } from 'lucide-react'
+import { Bot, Clock3, CreditCard, FileText, LogOut, ShieldCheck, Store, UserRound } from 'lucide-react'
 import { AIStatusCard } from '../components/AIStatusCard'
 import { AuthScreen } from '../components/AuthScreen'
 import { ConsentHistory } from '../components/ConsentHistory'
@@ -8,12 +8,17 @@ import { DemoWalkthrough } from '../components/DemoWalkthrough'
 import { EventDetails, EventHistory, PaymentEventSimulator, RestockingHistory } from '../components/EventTools'
 import { InsuranceWorkspace } from '../components/InsuranceTools'
 import { InvoiceDetail, InvoiceHistory, InvoiceUploader } from '../components/InvoiceTools'
+import { MerchantAssistant } from '../components/MerchantAssistant'
 import { MerchantProfileForm } from '../components/MerchantProfileForm'
+import { AdminPortal } from './AdminPortal'
+import { ConsumerPortal } from './ConsumerPortal'
+import { LandingPage } from './LandingPage'
 import {
   ActionCard,
   AppHeader,
   BrandMark,
   DemoDisclaimerBanner,
+  ErrorState,
   LoadingState,
   MobileNavigation,
   PageHeader,
@@ -23,8 +28,10 @@ import {
 } from '../components/ui'
 import {
   ApiError,
+  assignAuthRole,
   createProfile,
   evaluateEvent,
+  getAuthMe,
   getConsentHistory,
   getCurrentConsents,
   getEvent,
@@ -35,7 +42,8 @@ import {
   updateProfile,
 } from '../services/api'
 import { createLocalSession, login, logout, register, restoreSession, supabase, watchSession, type AuthSession } from '../services/auth'
-import type { ConsentRecord, ConsentType, CurrentConsent, Invoice, Merchant, MerchantCreate, MerchantUpdate, PaymentEvent, RiskEvent } from '../types/merchant'
+import type { ConsentRecord, ConsentType, CurrentConsent, Invoice, Merchant, MerchantCreate, MerchantUpdate, PaymentEvent, PortalRole, RiskEvent } from '../types/merchant'
+import { navigate, usePathname } from '../utils/router'
 
 type View =
   | 'overview'
@@ -50,9 +58,19 @@ type View =
   | 'invoice-history'
   | 'invoice-detail'
   | 'insurance'
+  | 'assistant'
+
+function rolePortalPath(role: PortalRole): string {
+  if (role === 'CONSUMER') return '/consumer'
+  if (role === 'ADMIN') return '/admin'
+  return '/merchant'
+}
 
 export default function App() {
+  const pathname = usePathname()
   const [session, setSession] = useState<AuthSession | null>(null)
+  const [role, setRole] = useState<PortalRole>('MERCHANT')
+  const [roleReady, setRoleReady] = useState(false)
   const [merchant, setMerchant] = useState<Merchant | null>(null)
   const [profileMissing, setProfileMissing] = useState(false)
   const [consents, setConsents] = useState<CurrentConsent[]>([])
@@ -106,7 +124,36 @@ export default function App() {
     setConsents([])
     setHistory([])
     setProfileMissing(false)
-    if (session) void loadProfile(session)
+    if (!session) {
+      setRoleReady(false)
+      return
+    }
+    let active = true
+    setRoleReady(false)
+    getAuthMe(session.accessToken)
+      .then(me => {
+        if (!active) return
+        setRole(me.role)
+        setRoleReady(true)
+        if (me.role === 'MERCHANT') void loadProfile(session)
+      })
+      .catch(reason => {
+        if (!active) return
+        if (reason instanceof ApiError && reason.status === 401) {
+          void logout(session.isLocal)
+          setSession(null)
+          setError('Your session has expired. Please sign in again.')
+          setRoleReady(true)
+          return
+        }
+        const fallbackRole = session.role ?? 'MERCHANT'
+        setRole(fallbackRole)
+        setRoleReady(true)
+        if (fallbackRole === 'MERCHANT') void loadProfile(session)
+      })
+    return () => {
+      active = false
+    }
   }, [session, loadProfile])
 
   const refreshConsents = useCallback(async () => {
@@ -161,9 +208,27 @@ export default function App() {
     setSession(null)
     setMerchant(null)
     setView('overview')
+    navigate('/')
   }
 
-  if (loading) {
+  async function handleRegisterWithRole(
+    email: string,
+    password: string,
+    selectedRole: Extract<PortalRole, 'MERCHANT' | 'CONSUMER'>,
+  ): Promise<AuthSession> {
+    const newSession = await register(email, password)
+    await assignAuthRole(newSession.accessToken, selectedRole)
+    return { ...newSession, role: selectedRole }
+  }
+
+  function handleAuthenticated(newSession: AuthSession) {
+    setSession(newSession)
+    const targetRole = newSession.role ?? 'MERCHANT'
+    setRole(targetRole)
+    navigate(rolePortalPath(targetRole))
+  }
+
+  if (loading || (session && !roleReady)) {
     return (
       <main className="loading-screen">
         <LoadingState label="Loading secure session…" />
@@ -171,16 +236,84 @@ export default function App() {
     )
   }
 
-  if (!session) {
+  if (pathname === '/' || pathname === '') {
+    return <LandingPage isAuthenticated={Boolean(session)} portalPath={rolePortalPath(role)} />
+  }
+
+  if (pathname === '/login' || pathname === '/register') {
+    if (session) {
+      navigate(rolePortalPath(role), true)
+      return null
+    }
     return (
       <AuthScreen
+        initialMode={pathname === '/register' ? 'register' : 'login'}
         supabaseAvailable={Boolean(supabase)}
         devAuthEnabled={import.meta.env.VITE_DEV_AUTH_ENABLED === 'true'}
         onLogin={login}
-        onRegister={register}
+        onRegister={handleRegisterWithRole}
         onDevLogin={createLocalSession}
-        onAuthenticated={setSession}
+        onAuthenticated={handleAuthenticated}
       />
+    )
+  }
+
+  if (!session) {
+    return (
+      <AuthScreen
+        initialMode="login"
+        supabaseAvailable={Boolean(supabase)}
+        devAuthEnabled={import.meta.env.VITE_DEV_AUTH_ENABLED === 'true'}
+        onLogin={login}
+        onRegister={handleRegisterWithRole}
+        onDevLogin={createLocalSession}
+        onAuthenticated={handleAuthenticated}
+      />
+    )
+  }
+
+  if (pathname.startsWith('/consumer')) {
+    if (role !== 'CONSUMER') {
+      return (
+        <main className="welcome-shell">
+          <section className="panel-card">
+            <ErrorState message={`Access restricted: your account role (${role}) cannot open the Consumer Portal.`} />
+            <button type="button" className="btn-primary" onClick={() => navigate(rolePortalPath(role))}>
+              Go to your authorized portal
+            </button>
+          </section>
+        </main>
+      )
+    }
+    return <ConsumerPortal session={session} onLogout={() => void handleLogout()} />
+  }
+
+  if (pathname.startsWith('/admin')) {
+    if (role !== 'ADMIN') {
+      return (
+        <main className="welcome-shell">
+          <section className="panel-card">
+            <ErrorState message={`Access restricted: your account role (${role}) cannot open the Admin Portal.`} />
+            <button type="button" className="btn-primary" onClick={() => navigate(rolePortalPath(role))}>
+              Go to your authorized portal
+            </button>
+          </section>
+        </main>
+      )
+    }
+    return <AdminPortal session={session} onLogout={() => void handleLogout()} />
+  }
+
+  if (role !== 'MERCHANT') {
+    return (
+      <main className="welcome-shell">
+        <section className="panel-card">
+          <ErrorState message={`Access restricted: your account role (${role}) cannot open the Merchant Portal.`} />
+          <button type="button" className="btn-primary" onClick={() => navigate(rolePortalPath(role))}>
+            Go to your authorized portal
+          </button>
+        </section>
+      </main>
     )
   }
 
@@ -230,6 +363,7 @@ export default function App() {
 
         <div className="sidebar-label event-nav-label">DEMO INSURANCE</div>
         <NavButton active={view === 'insurance'} icon={<ShieldCheck size={18} />} label="Product catalogue & quotes" onClick={() => setView('insurance')} />
+        <NavButton active={view === 'assistant'} icon={<Bot size={18} />} label="Merchant AI Assistant" onClick={() => setView('assistant')} />
 
         <div className="sidebar-bottom">
           <button className="nav-item" type="button" onClick={() => void handleLogout()}>
@@ -268,9 +402,7 @@ export default function App() {
 
         <section className="dashboard-content account-content">
           {error && (
-            <p className="error-message page-error" role="alert">
-              {error}
-            </p>
+            <ErrorState message={error} actionLabel="Retry" onAction={() => void loadProfile(session)} />
           )}
 
           {view === 'overview' && (
@@ -535,6 +667,16 @@ export default function App() {
             </PageHeader>
           )}
 
+          {view === 'assistant' && (
+            <PageHeader
+              eyebrow="CONTEXTUAL AI INTELLIGENCE"
+              title="Merchant AI Assistant"
+              subtitle="Ask questions grounded in your authenticated merchant profile, consented events, invoices, and demo catalogue."
+            >
+              <MerchantAssistant token={session.accessToken} />
+            </PageHeader>
+          )}
+
           <footer className="page-footer">
             <span>© 2026 Data Nova · Paytm Suraksha AI Hackathon Prototype</span>
             <span>{session.isLocal ? 'Local-only development identity' : 'Authenticated with Supabase Auth'}</span>
@@ -583,5 +725,6 @@ function viewTitle(view: View) {
     'invoice-history': 'Invoice history',
     'invoice-detail': 'Invoice review',
     insurance: 'Insurance discovery',
+    assistant: 'Merchant AI Assistant',
   }[view]
 }

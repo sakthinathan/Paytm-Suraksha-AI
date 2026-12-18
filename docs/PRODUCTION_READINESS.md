@@ -111,4 +111,9 @@ Real payment collection, premium collection, insurer integration, policy issuanc
 | **CI-tested** | Full `alembic upgrade head` on PostgreSQL 16 + fresh SQLite, PostgreSQL 16 integration suite (`0007` triggers included), Ubuntu Linux `npm ci` + build + Vitest + Playwright + screenshot artifact + `npm audit`. |
 | **External services not yet verified** | Live Supabase Auth JWKS/login, live Supabase private Storage bucket upload/download, live OpenAI extraction (`INVOICE_EXTRACTION_PROVIDER=openai`), live staging ingress/TLS/DNS. |
 | **Manual operator tasks** | Provisioning non-owner PG role, secret manager population, backup/restore drill, ingress rate/body limits, log/metrics alerting, populated-data browser review. |
-| **Demo-only features** | All insurance catalogue products (`ILLUSTRATIVE`), deterministic eligibility/indicative pricing, simulated policies (`is_real_policy=false`, `coverage_is_active=false`), `SIMULATOR` payment events, `MOCK_PROVIDER` extraction, `app.demo_seed`. |
+| **Demo-only features** | All insurance catalogue products (`ILLUSTRATIVE`), deterministic eligibility/indicative pricing, simulated policies (`is_real_policy=false`, `coverage_is_active=false`), `SIMULATOR` payment events, `MOCK_PROVIDER` extraction, `app.demo_seed`, Phase 2 Consumer Portal placeholder. |
+
+### Multi-Portal RBAC & Migration `0008`
+- Migration `0008_user_roles_and_portals` adds `user_roles`, `consumer_profiles`, `consumer_consents`, and append-only `platform_audit_logs` (protected by PostgreSQL & SQLite triggers), and backfills existing `merchants` rows into `user_roles` as `MERCHANT`.
+- Public role assignment (`POST /api/v1/auth/role`) rejects `ADMIN` with `403`. Admin privileges are granted only via backend `ADMIN_USER_IDS` or database `user_roles`.
+- `"Failed to fetch"` root cause resolved by expanding default development `CORS_ORIGINS` (`localhost` and `127.0.0.1` ports `5173`/`5174`/`4173`) and normalizing network/session/AI errors in `frontend/src/services/api.ts` with retry actions.

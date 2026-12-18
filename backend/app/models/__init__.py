@@ -11,10 +11,13 @@ from app.models.insurance import (
 )
 from app.models.invoices import Invoice, InvoiceExtraction, InvoiceItem
 from app.models.merchant import Merchant
+from app.models.platform import ConsumerConsent, ConsumerProfile, PlatformAuditLog, UserRole
 
 __all__ = [
     "AuditLog",
     "Consent",
+    "ConsumerConsent",
+    "ConsumerProfile",
     "EligibilityRuleVersion",
     "EventRuleVersion",
     "EventSuppression",
@@ -25,12 +28,14 @@ __all__ = [
     "InvoiceItem",
     "Merchant",
     "PaymentEvent",
+    "PlatformAuditLog",
     "QuoteDecision",
     "QuotePreview",
     "RiskEvent",
     "SimulatedPolicy",
     "SimulatedPolicyEvent",
     "SimulationConfirmation",
+    "UserRole",
 ]
 
 from app.models.events import EventRuleVersion, EventSuppression, PaymentEvent, RiskEvent

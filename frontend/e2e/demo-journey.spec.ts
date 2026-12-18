@@ -299,12 +299,72 @@ test('complete 8-step end-to-end merchant demo journey', async ({ page }, testIn
         last_error: null,
       })
     }
+    if (path === '/api/v1/auth/me') {
+      const auth = route.request().headers().authorization ?? ''
+      const role = auth.includes(':consumer:') ? 'CONSUMER' : auth.includes(':admin:') ? 'ADMIN' : 'MERCHANT'
+      return respond({
+        user_id: '00000000-0000-4000-8000-000000000001',
+        email: null,
+        role,
+        has_merchant_profile: false,
+        has_consumer_profile: false,
+      })
+    }
+    if (path === '/api/v1/ai/merchant-assistant' && method === 'POST') {
+      return respond({
+        answer: 'SIMULATED: Your confirmed invoice and restocking signal qualify for an indicative stock quote preview.',
+        grounded_facts: ['Confirmed invoice DEMO-INV-1'],
+        uncertainty_notes: ['SIMULATED demo response only'],
+        suggested_next_steps: ['Review product exclusions before saving a quote preview.'],
+        disclaimer: 'SIMULATED DEMO ONLY · NON-BINDING',
+        ai_generated: true,
+        is_simulated: true,
+        provider: 'MOCK_PROVIDER',
+        model: 'simulated-demo-v1',
+      })
+    }
+    if (path === '/api/v1/consumer/catalogue') {
+      return respond({
+        scope_notice: 'PHASE 2 PLACEHOLDER · DEMO ONLY',
+        illustrative_concepts: [{ id: '1', code: 'DEMO-STOCK-PROTECT', name: 'Demo Stock Protect', description: 'Illustrative merchant concept', availability: 'MVP Merchant Illustrative Concept' }],
+      })
+    }
+    if (path === '/api/v1/consumer/history') {
+      return respond({ demo_label: 'DEMO / SIMULATED / NO REAL COVERAGE', items: [{ id: '1', title: 'Protection Terminology Walkthrough', summary: 'Reviewed sum insured and exclusions.', status: 'SIMULATED_EXAMPLE' }] })
+    }
+    if (path === '/api/v1/consumer/me') {
+      return respond({ detail: 'Consumer profile not found' }, 404)
+    }
+    if (path === '/api/v1/admin/overview') {
+      return respond({
+        metrics_note: 'Aggregated counts distinguish synthetic demo merchants from total platform records.',
+        counts: { merchants: 1, synthetic_demo_merchants: 1, consumers: 0, invoices: 1, failed_invoices: 0, restocking_signals: 1, quotes: 1, simulated_policies: 1 },
+        ai: { request_count: 2, success_count: 2, failure_count: 0, avg_latency_ms: 12.5, recent_errors: [] },
+      })
+    }
+    if (path === '/api/v1/admin/ai-monitoring') {
+      return respond({ provider: 'MOCK_PROVIDER', model: 'simulated-demo-v1', mode: 'simulated', available: true, status_label: 'SIMULATED_DEMO', reason: 'Simulated demo mode', last_success_at: null, last_error_at: null, last_error: null, telemetry: { request_count: 2, success_count: 2, failure_count: 0, avg_latency_ms: 12.5, recent_errors: [] } })
+    }
+    if (path === '/api/v1/admin/settings') {
+      return respond({ app_name: 'suraksh(AI)', app_env: 'development', log_level: 'INFO', ai_mode: 'simulated', ai_provider: 'MOCK_PROVIDER', ai_available: true, invoice_storage_provider: 'local', dev_auth_enabled: true, api_rate_limit_per_minute: 120, auth_rate_limit_per_minute: 12, metrics_enabled: false, secrets_exposed: false })
+    }
 
     return respond([])
   })
 
-  // 1. Login & merchant profile
+  // 0. Public landing page -> Sign In
   await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Intelligent protection for every merchant.' })).toBeVisible()
+  if (testInfo.project.name === 'desktop') {
+    await page.screenshot({ path: '../docs/screenshots/suraksh-landing-desktop.png', fullPage: true })
+  }
+  await page.getByRole('button', { name: 'Sign In' }).first().click()
+  await expect(page.getByRole('button', { name: 'Continue with local demo identity' })).toBeVisible()
+  if (testInfo.project.name === 'desktop') {
+    await page.screenshot({ path: '../docs/screenshots/suraksh-login-desktop.png', fullPage: true })
+  }
+
+  // 1. Login & merchant profile
   await page.getByRole('button', { name: 'Continue with local demo identity' }).click()
   await page.getByLabel('Owner name').fill('Asha Rao')
   await page.getByLabel('Business name').fill('Demo Kirana Mart [DEMO]')
@@ -336,6 +396,9 @@ test('complete 8-step end-to-end merchant demo journey', async ({ page }, testIn
   })
   await page.getByRole('main').getByRole('button', { name: 'Upload invoice' }).click()
   await page.getByRole('button', { name: 'Process invoice' }).click()
+  if (testInfo.project.name === 'desktop') {
+    await page.screenshot({ path: '../docs/screenshots/suraksh-invoice-ai-desktop.png', fullPage: true })
+  }
   await page.getByRole('button', { name: 'Confirm invoice' }).click()
   await expect(page.getByText('CONFIRMED', { exact: true })).toBeVisible()
 
@@ -357,7 +420,14 @@ test('complete 8-step end-to-end merchant demo journey', async ({ page }, testIn
   await page.getByRole('button', { name: 'Cancel simulated record' }).click()
   await expect(page.getByText('SIMULATED_POLICY_CANCELLED', { exact: true }).first()).toBeVisible()
 
-  // Return to Overview and verify 8 of 8 stages completed + responsive layout
+  // Return to Overview and verify 8 of 8 stages completed + Merchant AI Assistant + responsive layout
+  await navigateTo(page, testInfo, 'Merchant AI Assistant')
+  await page.getByRole('button', { name: /Summarize my recent invoices/i }).click()
+  await expect(page.getByText(/Your confirmed invoice and restocking signal qualify/i)).toBeVisible()
+  if (testInfo.project.name === 'desktop') {
+    await page.screenshot({ path: '../docs/screenshots/suraksh-merchant-assistant-desktop.png', fullPage: true })
+  }
+
   await navigateTo(page, testInfo, 'Overview')
   await expect(page.getByText('8 of 8 stages completed for this merchant.')).toBeVisible()
   const dimensions = await page.evaluate(() => ({
@@ -372,5 +442,42 @@ test('complete 8-step end-to-end merchant demo journey', async ({ page }, testIn
     await page.screenshot({ path: '../docs/screenshots/task008-demo-tablet.png', fullPage: true })
   } else {
     await page.screenshot({ path: '../docs/screenshots/task008-demo-mobile.png', fullPage: true })
+    await page.getByRole('button', { name: 'Open navigation' }).click()
+    await page.screenshot({ path: '../docs/screenshots/suraksh-mobile-nav.png', fullPage: true })
   }
+})
+
+test('consumer and admin portals enforce role access and render cleanly', async ({ page }, testInfo) => {
+  if (testInfo.project.name !== 'desktop') return
+
+  await page.route('http://localhost:8000/**', async route => {
+    const url = new URL(route.request().url())
+    const path = url.pathname
+    const auth = route.request().headers().authorization ?? ''
+    const respond = (body: unknown, status = 200) =>
+      route.fulfill({ status, headers: { ...CORS_HEADERS, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS_HEADERS })
+    if (path === '/api/v1/auth/me') {
+      const role = auth.includes(':admin:') ? 'ADMIN' : 'CONSUMER'
+      return respond({ user_id: '00000000-0000-4000-8000-000000000002', email: null, role, has_merchant_profile: false, has_consumer_profile: false })
+    }
+    if (path === '/api/v1/consumer/me') return respond({ detail: 'Consumer profile not found' }, 404)
+    if (path === '/api/v1/consumer/catalogue') return respond({ scope_notice: 'PHASE 2 PLACEHOLDER · DEMO ONLY', illustrative_concepts: [] })
+    if (path === '/api/v1/consumer/history') return respond({ demo_label: 'DEMO / SIMULATED / NO REAL COVERAGE', items: [] })
+    if (path === '/api/v1/admin/overview') return respond({ metrics_note: 'Aggregated counts', counts: { merchants: 1, synthetic_demo_merchants: 1, consumers: 1, invoices: 1, failed_invoices: 0, restocking_signals: 1, quotes: 1, simulated_policies: 1 }, ai: { request_count: 1, success_count: 1, failure_count: 0, avg_latency_ms: 10, recent_errors: [] } })
+    if (path === '/api/v1/admin/ai-monitoring') return respond({ provider: 'MOCK_PROVIDER', model: 'simulated-demo-v1', mode: 'simulated', available: true, status_label: 'SIMULATED_DEMO', reason: 'Simulated demo', last_success_at: null, last_error_at: null, last_error: null, telemetry: { request_count: 1, success_count: 1, failure_count: 0, avg_latency_ms: 10, recent_errors: [] } })
+    if (path === '/api/v1/admin/settings') return respond({ app_name: 'suraksh(AI)', app_env: 'development', log_level: 'INFO', ai_mode: 'simulated', ai_provider: 'MOCK_PROVIDER', ai_available: true, invoice_storage_provider: 'local', dev_auth_enabled: true, api_rate_limit_per_minute: 120, auth_rate_limit_per_minute: 12, metrics_enabled: false, secrets_exposed: false })
+    return respond([])
+  })
+
+  await page.goto('/login')
+  await page.getByRole('button', { name: 'Local Consumer' }).click()
+  await expect(page.getByRole('heading', { name: 'Consumer Protection Education' })).toBeVisible()
+  await page.screenshot({ path: '../docs/screenshots/suraksh-consumer-desktop.png', fullPage: true })
+
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await page.goto('/login')
+  await page.getByRole('button', { name: 'Local Admin' }).click()
+  await expect(page.getByRole('heading', { name: 'Platform Health & Telemetry' })).toBeVisible()
+  await page.screenshot({ path: '../docs/screenshots/suraksh-admin-desktop.png', fullPage: true })
 })

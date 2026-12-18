@@ -3,25 +3,68 @@ import { AlertTriangle, Bell, CheckCircle2, Info, Loader2, Menu, ShieldCheck, Up
 
 export type BadgeTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger'
 
-export function BrandMark() {
+export function BrandLogo({ compact = false }: { compact?: boolean }) {
   return (
     <div className="brand">
       <div className="brand-mark" aria-hidden="true">
-        <ShieldCheck size={20} />
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" role="img" aria-hidden="true">
+          <path
+            d="M12 2.5L20 5.7V11.8C20 16.9 16.6 21.2 12 22.7C7.4 21.2 4 16.9 4 11.8V5.7L12 2.5Z"
+            stroke="#00baf2"
+            strokeWidth="2"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M9 12.2L11.1 14.3L15.3 9.9"
+            stroke="#ffffff"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
       </div>
       <div>
-        <b>
-          suraksha<span>ai</span>
+        <b className="brand-wordmark">
+          <span className="brand-suraksh">suraksh</span>
+          <span className="brand-ai">(AI)</span>
         </b>
-        <small>HACKATHON PROTOTYPE · DATA NOVA</small>
+        {!compact ? <small>HACKATHON PROTOTYPE · DATA NOVA</small> : null}
       </div>
     </div>
   )
 }
 
+export const BrandMark = BrandLogo
+
+export function AIStatusIndicator({
+  available,
+  mode,
+  provider,
+  model,
+}: {
+  available: boolean
+  mode: string
+  provider?: string
+  model?: string
+}) {
+  const simulated = mode === 'simulated'
+  const tone: BadgeTone = !available ? 'danger' : simulated ? 'warning' : 'success'
+  const label = !available
+    ? 'AI Unavailable'
+    : simulated
+      ? 'SIMULATED AI'
+      : `Real AI${model ? ` · ${model}` : provider ? ` · ${provider}` : ''}`
+  return (
+    <span className={`ui-badge ui-badge-${tone} ai-indicator-pill`} title={provider ? `Provider: ${provider}` : undefined}>
+      <span className={`ai-dot ${available ? (simulated ? 'simulated' : 'online') : 'offline'}`} aria-hidden="true" />
+      {label}
+    </span>
+  )
+}
+
 export function DemoDisclaimerBanner({
   title = 'DEMO / SIMULATED / NON-BINDING',
-  message = 'Paytm Suraksha AI is an independent hackathon prototype, not an official Paytm product. No real payments, premium collection, insurer integration, or policy issuance occurs.',
+  message = 'suraksh(AI) is an independent hackathon prototype by Team DATA NOVA, not an official Paytm product. No real payments, premium collection, insurer integration, or policy issuance occurs.',
 }: {
   title?: string
   message?: string

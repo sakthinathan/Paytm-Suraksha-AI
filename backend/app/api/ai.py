@@ -6,12 +6,24 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.auth import AuthenticatedUser, get_current_user
+from app.core.auth import AuthenticatedUser, get_current_user, require_role
 from app.core.config import get_settings
 from app.core.database import get_db
-from app.models import Consent, Invoice, Merchant, PaymentEvent, QuotePreview, RiskEvent
+from app.models import (
+    Consent,
+    Invoice,
+    Merchant,
+    PaymentEvent,
+    QuotePreview,
+    RiskEvent,
+    SimulatedPolicy,
+)
+from app.models.insurance import InsuranceProductVersion
+from app.models.platform import ConsumerConsent, ConsumerProfile
 from app.schemas.ai import (
     AIStatusRead,
+    AssistantAnswerResponse,
+    AssistantQuestionRequest,
     ProtectionExplanationRequest,
     ProtectionExplanationResponse,
     RestockingAnalysisRequest,
@@ -199,6 +211,170 @@ def explain_protection_quote(
         ineligibility_reason=explanation.ineligibility_reason,
         missing_information=explanation.missing_information,
         disclaimer=explanation.disclaimer,
+        ai_generated=True,
+        is_simulated=meta.is_simulated,
+        provider=meta.provider,
+        model=meta.model,
+    )
+
+
+@router.post("/merchant-assistant", response_model=AssistantAnswerResponse)
+def ask_merchant_assistant(
+    payload: AssistantQuestionRequest,
+    user: AuthenticatedUser = Depends(require_role("MERCHANT")),
+    db: Session = Depends(get_db),
+) -> AssistantAnswerResponse:
+    merchant = _require_merchant(db, user)
+    active_consents = list(
+        db.scalars(
+            select(Consent.consent_type).where(
+                Consent.merchant_id == merchant.id, Consent.status == "granted"
+            )
+        )
+    )
+    if not active_consents:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Please grant at least one merchant consent before using the Merchant AI Assistant.",
+        )
+
+    invoices = list(
+        db.scalars(
+            select(Invoice)
+            .where(Invoice.merchant_id == merchant.id)
+            .order_by(Invoice.created_at.desc())
+            .limit(3)
+        )
+    )
+    quotes = list(
+        db.scalars(
+            select(QuotePreview)
+            .where(QuotePreview.merchant_id == merchant.id)
+            .order_by(QuotePreview.created_at.desc())
+            .limit(3)
+        )
+    )
+    policies = list(
+        db.scalars(
+            select(SimulatedPolicy)
+            .where(SimulatedPolicy.merchant_id == merchant.id)
+            .order_by(SimulatedPolicy.created_at.desc())
+            .limit(3)
+        )
+    )
+    products = list(
+        db.scalars(
+            select(InsuranceProductVersion).where(InsuranceProductVersion.active.is_(True))
+        )
+    )
+
+    context = {
+        "merchant": {
+            "business_name": merchant.business_name,
+            "business_type": merchant.business_type,
+            "city": merchant.city,
+            "state": merchant.state,
+            "active_consents": active_consents,
+        },
+        "recent_invoices": [
+            {
+                "id": str(inv.id),
+                "status": inv.status,
+                "confirmed": inv.confirmed_at is not None,
+            }
+            for inv in invoices
+        ],
+        "recent_quotes": [
+            {
+                "id": str(q.id),
+                "eligibility_status": q.eligibility_snapshot.get("status") if isinstance(q.eligibility_snapshot, dict) else None,
+                "indicative_premium": q.premium_snapshot.get("final_indicative_premium") if isinstance(q.premium_snapshot, dict) else None,
+            }
+            for q in quotes
+        ],
+        "simulated_policies": [
+            {"reference": p.policy_reference, "status": p.status, "demo_only": True}
+            for p in policies
+        ],
+        "approved_catalogue": [
+            {"name": prod.name, "version": prod.version, "summary": prod.description}
+            for prod in products
+        ],
+    }
+
+    try:
+        answer, meta = AIService(get_settings()).merchant_assistant(context, payload.question)
+    except AIUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "ai_unavailable",
+                "message": "AI processing is temporarily unavailable. Your data has been preserved.",
+                "reason": str(exc),
+            },
+        ) from exc
+
+    return AssistantAnswerResponse(
+        answer=answer.answer,
+        grounded_facts=answer.grounded_facts,
+        uncertainty_notes=answer.uncertainty_notes,
+        suggested_next_steps=answer.suggested_next_steps,
+        disclaimer=answer.disclaimer,
+        ai_generated=True,
+        is_simulated=meta.is_simulated,
+        provider=meta.provider,
+        model=meta.model,
+    )
+
+
+@router.post("/consumer-assistant", response_model=AssistantAnswerResponse)
+def ask_consumer_assistant(
+    payload: AssistantQuestionRequest,
+    user: AuthenticatedUser = Depends(require_role("CONSUMER")),
+    db: Session = Depends(get_db),
+) -> AssistantAnswerResponse:
+    profile = db.scalar(select(ConsumerProfile).where(ConsumerProfile.auth_user_id == user.id))
+    consents: list[str] = []
+    if profile is not None:
+        consents = list(
+            db.scalars(
+                select(ConsumerConsent.consent_type).where(
+                    ConsumerConsent.consumer_id == profile.id,
+                    ConsumerConsent.status == "granted",
+                )
+            )
+        )
+    products = list(
+        db.scalars(
+            select(InsuranceProductVersion).where(InsuranceProductVersion.active.is_(True))
+        )
+    )
+    context = {
+        "portal_scope": "Consumer Protection Education (Phase 2 placeholder; MVP covers merchant stock/transit only)",
+        "active_consents": consents,
+        "approved_catalogue": [
+            {"name": prod.name, "version": prod.version, "summary": prod.description}
+            for prod in products
+        ],
+    }
+    try:
+        answer, meta = AIService(get_settings()).consumer_assistant(context, payload.question)
+    except AIUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "ai_unavailable",
+                "message": "AI processing is temporarily unavailable. Your data has been preserved.",
+                "reason": str(exc),
+            },
+        ) from exc
+
+    return AssistantAnswerResponse(
+        answer=answer.answer,
+        grounded_facts=answer.grounded_facts,
+        uncertainty_notes=answer.uncertainty_notes,
+        suggested_next_steps=answer.suggested_next_steps,
+        disclaimer=answer.disclaimer,
         ai_generated=True,
         is_simulated=meta.is_simulated,
         provider=meta.provider,
