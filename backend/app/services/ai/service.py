@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from datetime import UTC, datetime
@@ -154,10 +155,13 @@ class AIService:
         available, reason = self.provider.check_availability()
         if self.provider.is_simulated:
             label = "SIMULATED_DEMO"
-        elif available:
-            label = "READY"
-        else:
+        elif not available:
             label = "UNAVAILABLE"
+        elif _tracker.last_success_at is not None:
+            label = "READY"
+            reason = "OpenAI provider verified by recent successful request."
+        else:
+            label = "CONFIGURED_UNVERIFIED"
         return AIStatus(
             mode="simulated" if self.provider.is_simulated else "real",
             provider=self.provider.provider_name,
@@ -189,7 +193,7 @@ class AIService:
             "and optional confirmed invoice summary. Explain why a restocking pattern may or may not exist, "
             "explicitly highlight uncertainty and missing context, and never override deterministic rules or invent facts."
         )
-        user_prompt = f"Merchant restocking context JSON:\n{context}"
+        user_prompt = f"Merchant restocking context JSON:\n{json.dumps(context, default=str)}"
         try:
             raw = self.provider.generate_structured(
                 system_prompt=system_prompt,
@@ -215,7 +219,7 @@ class AIService:
             "in clear merchant-friendly language. Strictly use only the provided facts. Never invent coverage, "
             "eligibility, premium amounts, or insurer approval, and always include a non-binding demo disclaimer."
         )
-        user_prompt = f"Protection quote context JSON:\n{context}"
+        user_prompt = f"Protection quote context JSON:\n{json.dumps(context, default=str)}"
         try:
             raw = self.provider.generate_structured(
                 system_prompt=system_prompt,
@@ -273,7 +277,10 @@ class AIService:
             "consent, merchant isolation, or deterministic quote/eligibility rules. "
             "Never invent coverage, premiums, insurer approvals, or other merchants' data."
         )
-        user_prompt = f"Authorized merchant context JSON:\n{context}\n\nMerchant question:\n{question}"
+        user_prompt = (
+            f"Authorized merchant context JSON:\n{json.dumps(context, default=str)}\n\n"
+            f"Merchant question:\n{question}"
+        )
         return self._run_structured(
             system_prompt=system_prompt,
             user_prompt=user_prompt,
@@ -291,7 +298,10 @@ class AIService:
             "clearly. Explicitly note that consumer personal/health/life insurance is Phase 2 and not "
             "currently offered. Never invent policies, premiums, or insurer approvals."
         )
-        user_prompt = f"Approved consumer context JSON:\n{context}\n\nConsumer question:\n{question}"
+        user_prompt = (
+            f"Approved consumer context JSON:\n{json.dumps(context, default=str)}\n\n"
+            f"Consumer question:\n{question}"
+        )
         return self._run_structured(
             system_prompt=system_prompt,
             user_prompt=user_prompt,
@@ -308,7 +318,7 @@ class AIService:
             "Summarize the aggregated operational counts and AI health metrics provided. "
             "Do not fabricate metrics or infer personal/invoice details."
         )
-        user_prompt = f"Aggregated platform metrics JSON:\n{metrics}"
+        user_prompt = f"Aggregated platform metrics JSON:\n{json.dumps(metrics, default=str)}"
         return self._run_structured(
             system_prompt=system_prompt,
             user_prompt=user_prompt,

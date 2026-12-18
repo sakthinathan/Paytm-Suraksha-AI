@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import time
 from typing import Any
 
@@ -15,6 +16,8 @@ from app.services.invoices.providers.multimodal_provider import (
     RESPONSES_URL,
     OpenAIMultimodalProvider,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def validate_openai_api_key(api_key: str) -> tuple[bool, str]:
@@ -46,7 +49,7 @@ class OpenAIAIProvider:
             return False, reason
         if not self.settings.invoice_extraction_model:
             return False, "INVOICE_EXTRACTION_MODEL is not configured."
-        return True, "OpenAI provider configured and ready."
+        return True, "OpenAI provider configured (unverified until first live request completes)."
 
     def extract_invoice(self, content: bytes, content_type: str) -> ExtractionResult:
         ok, reason = self.check_availability()
@@ -102,12 +105,39 @@ class OpenAIAIProvider:
                         continue
                     raise AIUnavailableError(last_error)
                 if response.is_error:
+                    err_code = "unknown"
+                    err_type = "unknown"
+                    try:
+                        err_obj = response.json().get("error", {})
+                        if isinstance(err_obj, dict):
+                            err_code = str(err_obj.get("code") or "unknown")[:64]
+                            err_type = str(err_obj.get("type") or "unknown")[:64]
+                    except ValueError:
+                        pass
+                    logger.warning(
+                        "openai_request_rejected",
+                        extra={
+                            "status_code": response.status_code,
+                            "error_code": err_code,
+                            "error_type": err_type,
+                            "model": self.model_name,
+                            "schema_name": schema_name,
+                        },
+                    )
                     raise AIUnavailableError(
                         f"AI provider rejected the request (HTTP {response.status_code})"
                     )
                 body = response.json()
                 output_text = body.get("output_text") or OpenAIMultimodalProvider._output_text(body)
                 if not output_text:
+                    logger.warning(
+                        "openai_empty_response",
+                        extra={
+                            "response_status": str(body.get("status") or "unknown")[:32],
+                            "model": self.model_name,
+                            "schema_name": schema_name,
+                        },
+                    )
                     raise AIUnavailableError("AI provider returned an empty structured response")
                 try:
                     parsed = json.loads(output_text)

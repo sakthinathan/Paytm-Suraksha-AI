@@ -179,7 +179,7 @@ def test_real_ai_provider_timeout_retries_and_malformed_response(monkeypatch):
     )
     service = AIService(cfg)
     assert service.get_status().available is True
-    assert service.get_status().status_label == "READY"
+    assert service.get_status().status_label == "CONFIGURED_UNVERIFIED"
 
     calls = {"count": 0}
 
