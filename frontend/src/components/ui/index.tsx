@@ -271,6 +271,7 @@ export function AppHeader({
   notificationsOpen,
   onToggleNotifications,
   notificationContent,
+  accountMenu,
 }: {
   title: string
   mobileMenuOpen: boolean
@@ -280,6 +281,7 @@ export function AppHeader({
   notificationsOpen: boolean
   onToggleNotifications: () => void
   notificationContent?: ReactNode
+  accountMenu?: ReactNode
 }) {
   return (
     <header className="topbar">
@@ -315,9 +317,11 @@ export function AppHeader({
           </button>
           {notificationsOpen && notificationContent}
         </div>
-        <div className="avatar small" aria-hidden="true">
-          {ownerInitial}
-        </div>
+        {accountMenu ?? (
+          <div className="avatar small" aria-hidden="true">
+            {ownerInitial}
+          </div>
+        )}
       </div>
     </header>
   )
