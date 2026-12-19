@@ -56,7 +56,7 @@ export function AuthScreen({ initialMode = 'login', supabaseAvailable, devAuthEn
     <main className="welcome-shell">
       <section className="welcome-card auth-card">
         <div className="auth-top-bar">
-          <BrandLockup />
+          <BrandLockup tone="light" />
           <button type="button" className="btn-ghost btn-sm" onClick={() => navigate('/')}>
             <ArrowLeft size={14} /> Home
           </button>

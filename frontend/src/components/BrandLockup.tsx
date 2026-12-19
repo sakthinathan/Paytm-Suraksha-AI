@@ -1,12 +1,17 @@
 export function BrandLockup({
   subtitle = 'BUILD FOR INDIA · TEAM DATA NOVA',
+  tone = 'auto',
 }: {
   subtitle?: string
+  tone?: 'auto' | 'light'
 }) {
+  const light = tone === 'light'
   return (
     <div className="flex items-center gap-3 select-none">
       {/* Shield Emblem */}
-      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#002970]/5 dark:bg-white/10">
+      <div
+        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#002970]/5${light ? '' : ' dark:bg-white/10'}`}
+      >
         <svg
           viewBox="0 0 40 44"
           className="h-7 w-7"
@@ -35,15 +40,27 @@ export function BrandLockup({
       {/* Wordmark & Subtitle */}
       <div className="flex flex-col leading-none">
         <span className="text-xl tracking-tight">
-          <span className="font-extrabold text-[#002970] dark:text-white">
+          <span className={`font-extrabold text-[#002970]${light ? '' : ' dark:text-white'}`}>
             Paytm{' '}
           </span>
-          <span className="font-medium text-slate-700 dark:text-slate-300">
+          <span
+            className={
+              light
+                ? 'font-medium text-[#334155]'
+                : 'font-medium text-slate-700 dark:text-slate-300'
+            }
+          >
             Suraksh
           </span>
           <span className="font-bold text-[#00BAF2]">(AI)</span>
         </span>
-        <span className="mt-1 text-[10px] font-semibold tracking-[0.14em] text-slate-500 uppercase dark:text-slate-400">
+        <span
+          className={
+            light
+              ? 'mt-1 text-[10px] font-semibold tracking-[0.14em] text-[#64748B] uppercase'
+              : 'mt-1 text-[10px] font-semibold tracking-[0.14em] text-slate-500 uppercase dark:text-slate-400'
+          }
+        >
           {subtitle}
         </span>
       </div>
