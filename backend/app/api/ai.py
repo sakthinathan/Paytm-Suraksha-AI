@@ -76,6 +76,11 @@ def get_ai_status(
         last_success_at=status_obj.last_success_at,
         last_error_at=status_obj.last_error_at,
         last_error=status_obj.last_error,
+        fallback_enabled=status_obj.fallback_enabled,
+        fallback_provider=status_obj.fallback_provider,
+        fallback_model=status_obj.fallback_model,
+        fallback_available=status_obj.fallback_available,
+        fallback_reason=status_obj.fallback_reason,
     )
 
 

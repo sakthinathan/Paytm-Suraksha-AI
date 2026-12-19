@@ -32,7 +32,12 @@ class Settings(BaseSettings):
     invoice_max_pdf_pages: int = 10
     ai_mode: str = "auto"
     invoice_extraction_provider: str = "mock"
+    invoice_extraction_primary_provider: str = ""
+    invoice_extraction_fallback_provider: str = "gemini"
+    invoice_extraction_fallback_enabled: bool = False
     invoice_extraction_model: str = ""
+    gemini_api_key: str = ""
+    gemini_invoice_extraction_model: str = "gemini-2.5-flash"
     invoice_extraction_timeout_seconds: float = 60.0
     invoice_extraction_retries: int = 2
     api_rate_limit_per_minute: int = 120
@@ -115,22 +120,48 @@ class Settings(BaseSettings):
             raise ValueError("AI_MODE must be auto, real or simulated")
         if self.ai_mode.lower() == "simulated" and environment == "production":
             raise ValueError("SIMULATED AI_MODE is not permitted in production")
-        if self.invoice_extraction_provider not in {"mock", "openai"}:
-            raise ValueError("INVOICE_EXTRACTION_PROVIDER must be mock or openai")
-        if self.invoice_extraction_provider == "openai" and (
-            not self.openai_api_key or not self.invoice_extraction_model
-        ):
+        if self.invoice_extraction_provider not in {"mock", "openai", "gemini"}:
+            raise ValueError("INVOICE_EXTRACTION_PROVIDER must be mock, openai or gemini")
+        primary = self.resolved_primary_extraction_provider
+        if primary not in {"mock", "openai", "gemini"}:
+            raise ValueError("INVOICE_EXTRACTION_PRIMARY_PROVIDER must be mock, openai or gemini")
+        fallback = self.resolved_fallback_extraction_provider
+        if fallback not in {"", "none", "gemini"}:
+            raise ValueError("INVOICE_EXTRACTION_FALLBACK_PROVIDER must be gemini or none")
+        if primary == "openai" and (not self.openai_api_key or not self.invoice_extraction_model):
             raise ValueError(
                 "OPENAI_API_KEY and INVOICE_EXTRACTION_MODEL are required for OpenAI extraction"
             )
+        if primary == "gemini" and (
+            not self.gemini_api_key or not self.gemini_invoice_extraction_model.strip()
+        ):
+            raise ValueError(
+                "GEMINI_API_KEY and GEMINI_INVOICE_EXTRACTION_MODEL are required for Gemini extraction"
+            )
+        if (
+            self.invoice_extraction_fallback_enabled
+            and fallback == "gemini"
+            and not self.gemini_invoice_extraction_model.strip()
+        ):
+            raise ValueError(
+                "GEMINI_INVOICE_EXTRACTION_MODEL is required when Gemini fallback is enabled"
+            )
         return self
+
+    @property
+    def resolved_primary_extraction_provider(self) -> str:
+        return (self.invoice_extraction_primary_provider or self.invoice_extraction_provider).strip().lower()
+
+    @property
+    def resolved_fallback_extraction_provider(self) -> str:
+        return self.invoice_extraction_fallback_provider.strip().lower()
 
     @property
     def resolved_ai_mode(self) -> str:
         mode = self.ai_mode.lower()
         if mode in {"real", "simulated"}:
             return mode
-        if self.invoice_extraction_provider == "openai" or self.app_env.lower() in {
+        if self.resolved_primary_extraction_provider in {"openai", "gemini"} or self.app_env.lower() in {
             "staging",
             "production",
         }:

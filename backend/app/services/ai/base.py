@@ -36,6 +36,11 @@ class AIStatus:
     last_success_at: datetime | None = None
     last_error_at: datetime | None = None
     last_error: str | None = None
+    fallback_enabled: bool = False
+    fallback_provider: str | None = None
+    fallback_model: str | None = None
+    fallback_available: bool = False
+    fallback_reason: str | None = None
 
 
 @dataclass(frozen=True)

@@ -43,4 +43,50 @@ describe('invoice workflow UI', () => {
   it('renders invoice history records and loading/error states', async () => {
     mocks.getInvoices.mockImplementation(() => new Promise(() => {})); const { rerender } = render(<InvoiceHistory token="first" onSelect={vi.fn()}/>); expect(screen.getByText('Loading invoice history…')).toBeTruthy(); mocks.getInvoices.mockResolvedValue([base]); rerender(<InvoiceHistory token="second" onSelect={vi.fn()}/>); expect(await screen.findByText('bill.pdf')).toBeTruthy(); mocks.getInvoices.mockRejectedValue(new Error('offline')); rerender(<InvoiceHistory token="third" onSelect={vi.fn()}/>); expect((await screen.findByRole('alert')).textContent).toContain('offline')
   })
+  it('displays Gemini fallback badge, model, and attempts audit when fallback was used', () => {
+    const geminiInvoice: Invoice = {
+      ...base,
+      extraction: {
+        ...base.extraction!,
+        provider: 'GEMINI',
+        primary_provider: 'OPENAI_RESPONSES',
+        fallback_used: true,
+        model: 'gemini-2.5-flash',
+        metadata: {
+          ...base.extraction!.metadata,
+          provider: 'GEMINI',
+          primary_provider: 'OPENAI_RESPONSES',
+          fallback_used: true,
+          model: 'gemini-2.5-flash',
+          warnings: [],
+        },
+      },
+      extraction_attempts: [
+        {
+          id: 'att-2', invoice_id: 'invoice-1', extraction_id: 'extract-1', extraction_version: 1,
+          provider: 'GEMINI', model: 'gemini-2.5-flash', attempt_number: 2, is_fallback: true,
+          started_at: '2026-01-01T00:00:02Z', completed_at: '2026-01-01T00:00:03Z',
+          status: 'SUCCESS', error_category: null, validation_status: 'PASSED', response_id: 'gem-1',
+          consent_text_version: 'v2-multi-ai',
+        },
+        {
+          id: 'att-1', invoice_id: 'invoice-1', extraction_id: 'extract-1', extraction_version: 1,
+          provider: 'OPENAI_RESPONSES', model: 'gpt-4o-mini', attempt_number: 1, is_fallback: false,
+          started_at: '2026-01-01T00:00:00Z', completed_at: '2026-01-01T00:00:01Z',
+          status: 'FAILED', error_category: 'empty_output', validation_status: 'SKIPPED', response_id: null,
+          consent_text_version: 'v2-multi-ai',
+        },
+      ],
+    }
+    render(<InvoiceDetail token="token" invoice={geminiInvoice} onChange={vi.fn()} onManageConsent={vi.fn()}/>)
+    expect(screen.getByText(/GEMINI · gemini-2.5-flash/)).toBeTruthy()
+    expect(screen.getByText(/Fallback used \(OPENAI_RESPONSES → GEMINI\)/)).toBeTruthy()
+    expect(screen.getByText(/Extraction attempts audit \(2\)/)).toBeTruthy()
+  })
+  it('shows safe failure message and retry button when all providers fail', () => {
+    const failedInvoice: Invoice = { ...base, status: 'FAILED', extraction: null }
+    render(<InvoiceDetail token="token" invoice={failedInvoice} onChange={vi.fn()} onManageConsent={vi.fn()}/>)
+    expect(screen.getByText('AI extraction could not be completed. Your original invoice is safely retained. You can retry or review manually.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Retry extraction' })).toBeTruthy()
+  })
 })

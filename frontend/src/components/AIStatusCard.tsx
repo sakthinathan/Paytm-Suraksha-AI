@@ -105,6 +105,15 @@ export function AIStatusCard({ token, compact = false }: { token: string; compac
             <dt>Last successful AI call</dt>
             <dd>{status.last_success_at ? new Date(status.last_success_at).toLocaleString() : 'None yet'}</dd>
           </div>
+          {status.fallback_enabled && (
+            <div>
+              <dt>Fallback provider</dt>
+              <dd>
+                {status.fallback_provider ?? 'GEMINI'} · {status.fallback_model ?? 'gemini-2.5-flash'} (
+                {status.fallback_available ? 'configured' : status.fallback_reason ?? 'unavailable'})
+              </dd>
+            </div>
+          )}
         </dl>
       )}
     </section>

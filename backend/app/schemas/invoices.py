@@ -69,6 +69,9 @@ class ExtractionMetadata(BaseModel):
     provider: str
     model: str
     extraction_status: str
+    primary_provider: str | None = None
+    fallback_used: bool = False
+    schema_validation_status: str = "PASSED"
     overall_confidence: Decimal | None = Field(default=None, ge=0, le=1)
     field_confidence: dict[str, Decimal] = Field(default_factory=dict)
     warnings: list[str] = Field(default_factory=list)
@@ -96,10 +99,30 @@ class InvoiceValidation(BaseModel):
     differences: list[ReconciliationDifference] = Field(default_factory=list)
 
 
+class ExtractionAttemptRead(BaseModel):
+    id: uuid.UUID
+    invoice_id: uuid.UUID
+    extraction_id: uuid.UUID | None = None
+    extraction_version: int | None = None
+    provider: str
+    model: str
+    attempt_number: int
+    is_fallback: bool = False
+    started_at: datetime
+    completed_at: datetime
+    status: str
+    error_category: str | None = None
+    validation_status: str
+    response_id: str | None = None
+    consent_text_version: str | None = None
+
+
 class InvoiceExtractionView(BaseModel):
     extraction_id: uuid.UUID
     extraction_version: int
     provider: str
+    primary_provider: str | None = None
+    fallback_used: bool = False
     model: str
     raw_structured_output: InvoiceDocumentData
     reviewed_output: InvoiceDocumentData | None = None
@@ -123,6 +146,7 @@ class InvoiceRead(BaseModel):
     updated_at: datetime
     extraction: InvoiceExtractionView | None = None
     extraction_history: list[InvoiceExtractionView] = Field(default_factory=list)
+    extraction_attempts: list[ExtractionAttemptRead] = Field(default_factory=list)
     confirmed_data: InvoiceDocumentData | None = None
 
 

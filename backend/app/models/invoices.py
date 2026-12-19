@@ -88,6 +88,8 @@ class InvoiceExtraction(Base):
     extraction_version: Mapped[int] = mapped_column(Integer, nullable=False)
     processing_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
     provider: Mapped[str] = mapped_column(String(48), nullable=False)
+    primary_provider: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    fallback_used: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
     model: Mapped[str] = mapped_column(String(120), nullable=False)
     raw_structured_output: Mapped[dict] = mapped_column(JSON, nullable=False)
     reviewed_output: Mapped[dict | None] = mapped_column(JSON, nullable=True)
@@ -143,3 +145,41 @@ class InvoiceItem(Base):
     confidence: Mapped[Decimal | None] = mapped_column(Numeric(5, 4), nullable=True)
     merchant_values: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     merchant_confirmed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+
+class InvoiceExtractionAttempt(Base):
+    __tablename__ = "invoice_extraction_attempts"
+    __table_args__ = (
+        CheckConstraint("attempt_number > 0", name="ck_extraction_attempts_number_positive"),
+        CheckConstraint(
+            "status IN ('SUCCESS', 'FAILED', 'SKIPPED')",
+            name="ck_extraction_attempts_status",
+        ),
+        CheckConstraint(
+            "validation_status IN ('PASSED', 'FAILED', 'SKIPPED')",
+            name="ck_extraction_attempts_validation_status",
+        ),
+        Index("ix_extraction_attempts_invoice_started", "invoice_id", "started_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    invoice_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("invoices.id", ondelete="CASCADE"), nullable=False
+    )
+    extraction_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("invoice_extractions.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    extraction_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    provider: Mapped[str] = mapped_column(String(48), nullable=False)
+    model: Mapped[str] = mapped_column(String(120), nullable=False)
+    attempt_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    is_fallback: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    error_category: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    validation_status: Mapped[str] = mapped_column(String(24), nullable=False)
+    response_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    consent_text_version: Mapped[str | None] = mapped_column(String(32), nullable=True)

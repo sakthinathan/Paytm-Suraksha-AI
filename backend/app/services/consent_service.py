@@ -123,7 +123,7 @@ def consent_history(db: Session, merchant: Merchant) -> list[Consent]:
     )
 
 
-def assert_active_consent(db: Session, merchant: Merchant, consent_type: ConsentType) -> None:
+def get_active_consent(db: Session, merchant: Merchant, consent_type: ConsentType) -> Consent:
     latest = db.scalar(
         select(Consent)
         .where(Consent.merchant_id == merchant.id, Consent.consent_type == consent_type.value)
@@ -132,3 +132,8 @@ def assert_active_consent(db: Session, merchant: Merchant, consent_type: Consent
     )
     if latest is None or latest.status != "granted":
         raise ConsentRequiredError(f"Active {consent_type.value} consent is required")
+    return latest
+
+
+def assert_active_consent(db: Session, merchant: Merchant, consent_type: ConsentType) -> None:
+    get_active_consent(db, merchant, consent_type)

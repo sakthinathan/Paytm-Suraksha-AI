@@ -73,8 +73,9 @@ export type InvoiceLine = { description: string | null; product_code_or_hsn: str
 export type InvoiceHeader = { supplier_name: string | null; supplier_gstin: string | null; invoice_number: string | null; invoice_date: string | null; merchant_name: string | null; merchant_gstin: string | null; currency: string | null; subtotal: string | null; taxable_amount: string | null; cgst: string | null; sgst: string | null; igst: string | null; other_charges: string | null; total_amount: string | null; purchase_category: 'inventory_restock' | 'inventory_purchase' | 'other' | null }
 export type InvoiceData = { header: InvoiceHeader; items: InvoiceLine[] }
 export type InvoiceValidation = { status: string; errors: string[]; warnings: string[]; differences: { field: string; extracted_value: string | null; calculated_value: string; difference: string }[] }
-export type InvoiceExtraction = { extraction_id: string; extraction_version: number; provider: string; model: string; raw_structured_output: InvoiceData; reviewed_output: InvoiceData | null; metadata: { provider: string; model: string; extraction_status: string; overall_confidence: string | null; field_confidence: Record<string, string>; warnings: string[]; extracted_at: string }; validation: InvoiceValidation; created_at: string }
-export type Invoice = { invoice_id: string; merchant_id: string; original_filename: string; content_type: string; file_size: number; file_sha256: string; status: InvoiceStatus; uploaded_at: string; processed_at: string | null; confirmed_at: string | null; created_at: string; updated_at: string; extraction: InvoiceExtraction | null; extraction_history: InvoiceExtraction[]; confirmed_data: InvoiceData | null }
+export type ExtractionAttempt = { id: string; invoice_id: string; extraction_id: string | null; extraction_version: number | null; provider: string; model: string; attempt_number: number; is_fallback: boolean; started_at: string; completed_at: string; status: string; error_category: string | null; validation_status: string; response_id: string | null; consent_text_version: string | null }
+export type InvoiceExtraction = { extraction_id: string; extraction_version: number; provider: string; primary_provider?: string | null; fallback_used?: boolean; model: string; raw_structured_output: InvoiceData; reviewed_output: InvoiceData | null; metadata: { provider: string; model: string; extraction_status: string; primary_provider?: string | null; fallback_used?: boolean; schema_validation_status?: string; overall_confidence: string | null; field_confidence: Record<string, string>; warnings: string[]; extracted_at: string }; validation: InvoiceValidation; created_at: string }
+export type Invoice = { invoice_id: string; merchant_id: string; original_filename: string; content_type: string; file_size: number; file_sha256: string; status: InvoiceStatus; uploaded_at: string; processed_at: string | null; confirmed_at: string | null; created_at: string; updated_at: string; extraction: InvoiceExtraction | null; extraction_history: InvoiceExtraction[]; extraction_attempts?: ExtractionAttempt[]; confirmed_data: InvoiceData | null }
 
 export type EligibilityStatus = 'ELIGIBLE' | 'NOT_ELIGIBLE' | 'NEEDS_REVIEW'
 export type EligibilityReason = { code: string; message: string }
@@ -102,6 +103,11 @@ export interface AIStatus {
   last_success_at: string | null
   last_error_at: string | null
   last_error: string | null
+  fallback_enabled?: boolean
+  fallback_provider?: string | null
+  fallback_model?: string | null
+  fallback_available?: boolean
+  fallback_reason?: string | null
 }
 
 export interface RestockingAIAnalysis {

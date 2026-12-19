@@ -48,6 +48,12 @@ _SAFE_LOG_FIELDS = (
     "schema_name",
     "exception_class",
     "safe_error",
+    "provider",
+    "fallback_used",
+    "fallback_decision",
+    "attempt_number",
+    "validation_status",
+    "consent_version",
 )
 
 

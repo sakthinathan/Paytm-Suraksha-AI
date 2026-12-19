@@ -9,7 +9,7 @@ from app.models.insurance import (
     SimulatedPolicyEvent,
     SimulationConfirmation,
 )
-from app.models.invoices import Invoice, InvoiceExtraction, InvoiceItem
+from app.models.invoices import Invoice, InvoiceExtraction, InvoiceExtractionAttempt, InvoiceItem
 from app.models.merchant import Merchant
 from app.models.platform import ConsumerConsent, ConsumerProfile, PlatformAuditLog, UserRole
 
@@ -25,6 +25,7 @@ __all__ = [
     "InsuranceProductVersion",
     "Invoice",
     "InvoiceExtraction",
+    "InvoiceExtractionAttempt",
     "InvoiceItem",
     "Merchant",
     "PaymentEvent",
