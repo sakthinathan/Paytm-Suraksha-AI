@@ -284,6 +284,14 @@ class InvoiceExtractionOrchestrator:
                     "duration_ms": duration_ms,
                 },
             )
+            if fb_error_code in {"provider_model_not_found", "provider_configuration_error"}:
+                raise ProviderError(
+                    "AI provider configuration error: the configured fallback model is unavailable. "
+                    "Your original invoice is safely retained.",
+                    code=fb_error_code,
+                    response_id=getattr(fallback_exc, "response_id", None),
+                    attempts=tuple(attempts),
+                ) from fallback_exc
             raise ProviderError(
                 ALL_PROVIDERS_FAILED_MESSAGE,
                 code="all_providers_failed",

@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     invoice_extraction_fallback_enabled: bool = False
     invoice_extraction_model: str = ""
     gemini_api_key: str = ""
-    gemini_invoice_extraction_model: str = "gemini-2.5-flash"
+    gemini_invoice_extraction_model: str = "gemini-3.8-flash"
     invoice_extraction_timeout_seconds: float = 60.0
     invoice_extraction_retries: int = 2
     api_rate_limit_per_minute: int = 120

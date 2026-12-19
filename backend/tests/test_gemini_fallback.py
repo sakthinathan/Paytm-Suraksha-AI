@@ -98,7 +98,7 @@ def _settings(**overrides: Any) -> Settings:
         "invoice_extraction_model": "gpt-4o-mini",
         "openai_api_key": FAKE_OPENAI_KEY,
         "gemini_api_key": FAKE_GEMINI_KEY,
-        "gemini_invoice_extraction_model": "gemini-2.5-flash",
+        "gemini_invoice_extraction_model": "gemini-3.8-flash",
         "invoice_extraction_retries": 0,
         "invoice_extraction_timeout_seconds": 10.0,
     }
@@ -143,7 +143,7 @@ def _gemini_ok() -> ExtractionResult:
     return ExtractionResult(
         data=_sample_invoice_data(),
         provider="GEMINI",
-        model="gemini-2.5-flash",
+        model="gemini-3.8-flash",
         response_id="resp_gemini_ok",
     )
 
@@ -270,7 +270,7 @@ def test_gemini_provider_valid_extraction(monkeypatch: pytest.MonkeyPatch) -> No
     provider = GeminiInvoiceExtractionProvider(_settings())
     result = provider.extract(_pdf_bytes(), "application/pdf")
     assert result.provider == "GEMINI"
-    assert result.model == "gemini-2.5-flash"
+    assert result.model == "gemini-3.8-flash"
     assert result.response_id == "gem_ok_1"
     assert result.data.header.total_amount == Decimal("1180.00")
 
@@ -280,9 +280,81 @@ def test_gemini_provider_valid_extraction(monkeypatch: pytest.MonkeyPatch) -> No
 # ---------------------------------------------------------------------------
 
 
+def test_default_gemini_model_is_3_8_flash() -> None:
+    assert Settings(app_env="test").gemini_invoice_extraction_model == "gemini-3.8-flash"
+
+
+def test_gemini_provider_404_not_retried_and_classified_as_model_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = {"count": 0}
+
+    class _NotFoundError(Exception):
+        code = 404
+
+    class _Models:
+        def generate_content(self, **kwargs: Any) -> Any:
+            del kwargs
+            calls["count"] += 1
+            raise _NotFoundError("models/gemini-2.5-flash is no longer available to new users")
+
+    _install_fake_genai(monkeypatch, types.SimpleNamespace(models=_Models()))
+    provider = GeminiInvoiceExtractionProvider(_settings(invoice_extraction_retries=1))
+    with pytest.raises(ProviderError) as exc:
+        provider.extract(_pdf_bytes(), "application/pdf")
+    assert exc.value.code == "provider_model_not_found"
+    assert calls["count"] == 1  # Never retry a retired/missing model
+
+
+def test_orchestrator_preserves_gemini_model_not_found_code() -> None:
+    primary = _StubProvider(
+        "OPENAI_RESPONSES",
+        "gpt-4o-mini",
+        error=ProviderError("schema validation error", code="schema_validation_error"),
+    )
+    fallback = _StubProvider(
+        "GEMINI",
+        "gemini-3.8-flash",
+        error=ProviderError("retired model", code="provider_model_not_found"),
+    )
+    orch = InvoiceExtractionOrchestrator(primary, fallback, fallback_enabled=True)
+    with pytest.raises(ProviderError) as exc:
+        orch.extract(_pdf_bytes(), "application/pdf")
+    assert exc.value.code == "provider_model_not_found"
+    assert "configuration error" in str(exc.value).lower()
+    assert len(exc.value.attempts) == 2
+
+
+def test_gstin_normalization_and_reviewable_validation() -> None:
+    from app.services.invoices.validation import validate_invoice
+
+    # Surrounding whitespace is normalized cleanly without altering characters
+    valid_payload = _sample_invoice_payload()
+    valid_payload["header"]["supplier_gstin"] = "  29ABCDE1234F1Z5  "
+    valid_payload["header"]["merchant_gstin"] = "  29XYZAB5678G1Z2  "
+    valid_doc = InvoiceDocumentData.model_validate(valid_payload)
+    assert valid_doc.header.supplier_gstin == "29ABCDE1234F1Z5"
+    assert valid_doc.header.merchant_gstin == "29XYZAB5678G1Z2"
+    assert validate_invoice(valid_doc).status != "INVALID"
+
+    # Over-length GSTINs are preserved (never truncated) and flagged INVALID for merchant review
+    bad_payload = _sample_invoice_payload()
+    bad_payload["header"]["supplier_gstin"] = "29ABCDE1234F1Z5 (DEMO)"
+    bad_payload["header"]["merchant_gstin"] = "29XYZAB5678G1Z2-TEST"
+    bad_doc = InvoiceDocumentData.model_validate(bad_payload)
+    assert bad_doc.header.supplier_gstin == "29ABCDE1234F1Z5 (DEMO)"
+    assert bad_doc.header.merchant_gstin == "29XYZAB5678G1Z2-TEST"
+    validation = validate_invoice(bad_doc)
+    assert validation.status == "INVALID"
+    assert "SUPPLIER_GSTIN_LENGTH_INVALID" in validation.errors
+    assert "SUPPLIER_GSTIN_FORMAT_INVALID" in validation.errors
+    assert "MERCHANT_GSTIN_LENGTH_INVALID" in validation.errors
+    assert "MERCHANT_GSTIN_FORMAT_INVALID" in validation.errors
+
+
 def test_orchestrator_openai_success_does_not_call_gemini() -> None:
     primary = _StubProvider("OPENAI_RESPONSES", "gpt-4o-mini", result=_openai_ok())
-    fallback = _StubProvider("GEMINI", "gemini-2.5-flash", result=_gemini_ok())
+    fallback = _StubProvider("GEMINI", "gemini-3.8-flash", result=_gemini_ok())
     orch = InvoiceExtractionOrchestrator(primary, fallback, fallback_enabled=True)
     result = orch.extract(_pdf_bytes(), "application/pdf")
     assert result.provider == "OPENAI_RESPONSES"
@@ -309,7 +381,7 @@ def test_orchestrator_eligible_openai_failures_fallback_to_gemini(error_code: st
         "gpt-4o-mini",
         error=ProviderError(f"openai failed: {error_code}", code=error_code),
     )
-    fallback = _StubProvider("GEMINI", "gemini-2.5-flash", result=_gemini_ok())
+    fallback = _StubProvider("GEMINI", "gemini-3.8-flash", result=_gemini_ok())
     orch = InvoiceExtractionOrchestrator(
         primary,
         fallback,
@@ -337,7 +409,7 @@ def test_orchestrator_refusal_does_not_silently_fallback() -> None:
         "gpt-4o-mini",
         error=ProviderError("refused", code="provider_refusal"),
     )
-    fallback = _StubProvider("GEMINI", "gemini-2.5-flash", result=_gemini_ok())
+    fallback = _StubProvider("GEMINI", "gemini-3.8-flash", result=_gemini_ok())
     orch = InvoiceExtractionOrchestrator(primary, fallback, fallback_enabled=True)
     with pytest.raises(ProviderError) as exc:
         orch.extract(_pdf_bytes(), "application/pdf")
@@ -462,7 +534,7 @@ def test_api_fallback_extraction_review_confirm_and_idempotency(
         "gpt-4o-mini",
         error=ProviderError("empty output", code="empty_output"),
     )
-    fallback = _StubProvider("GEMINI", "gemini-2.5-flash", result=_gemini_ok())
+    fallback = _StubProvider("GEMINI", "gemini-3.8-flash", result=_gemini_ok())
 
     def _fake_get_provider(
         settings=None, *, allow_fallback_for_consent=True, consent_text_version=None
@@ -542,7 +614,7 @@ def test_api_v1_consent_blocks_gemini_fallback(client, monkeypatch: pytest.Monke
         "gpt-4o-mini",
         error=ProviderError("timeout", code="provider_timeout"),
     )
-    fallback = _StubProvider("GEMINI", "gemini-2.5-flash", result=_gemini_ok())
+    fallback = _StubProvider("GEMINI", "gemini-3.8-flash", result=_gemini_ok())
 
     def _fake_get_provider(
         settings=None, *, allow_fallback_for_consent=True, consent_text_version=None
@@ -634,7 +706,7 @@ def test_consent_upgrade_v1_to_v2_preserves_history_and_enables_gemini(
         "gpt-4o-mini",
         error=ProviderError("timeout", code="provider_timeout"),
     )
-    fallback = _StubProvider("GEMINI", "gemini-2.5-flash", result=_gemini_ok())
+    fallback = _StubProvider("GEMINI", "gemini-3.8-flash", result=_gemini_ok())
 
     def _fake_get_provider(
         settings=None, *, allow_fallback_for_consent=True, consent_text_version=None

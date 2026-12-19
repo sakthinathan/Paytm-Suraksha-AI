@@ -42,11 +42,11 @@ class InvoiceHeader(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     supplier_name: str | None = Field(default=None, max_length=240)
-    supplier_gstin: str | None = Field(default=None, max_length=15)
+    supplier_gstin: str | None = Field(default=None, max_length=64)
     invoice_number: str | None = Field(default=None, max_length=120)
     invoice_date: date | None = None
     merchant_name: str | None = Field(default=None, max_length=240)
-    merchant_gstin: str | None = Field(default=None, max_length=15)
+    merchant_gstin: str | None = Field(default=None, max_length=64)
     currency: str | None = Field(default=None, min_length=3, max_length=3)
     subtotal: Decimal | None = None
     taxable_amount: Decimal | None = None
@@ -56,6 +56,15 @@ class InvoiceHeader(BaseModel):
     other_charges: Decimal | None = None
     total_amount: Decimal | None = None
     purchase_category: PurchaseCategory | None = None
+
+    @field_validator("supplier_gstin", "merchant_gstin", mode="before")
+    @classmethod
+    def normalize_gstin_whitespace(cls, value: Any) -> Any:
+        # Strip surrounding whitespace only; never truncate or invent GSTIN characters.
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
 
 
 class InvoiceDocumentData(BaseModel):

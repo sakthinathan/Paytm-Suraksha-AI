@@ -65,7 +65,7 @@ services:
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_INVOICE_EXTRACTION_MODEL
-        value: gemini-2.5-flash
+        value: gemini-3.8-flash
       - key: INVOICE_EXTRACTION_RETRIES
         value: "2"
       - key: INVOICE_EXTRACTION_TIMEOUT_SECONDS

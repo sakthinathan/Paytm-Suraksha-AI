@@ -51,20 +51,20 @@ describe('invoice workflow UI', () => {
         provider: 'GEMINI',
         primary_provider: 'OPENAI_RESPONSES',
         fallback_used: true,
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.8-flash',
         metadata: {
           ...base.extraction!.metadata,
           provider: 'GEMINI',
           primary_provider: 'OPENAI_RESPONSES',
           fallback_used: true,
-          model: 'gemini-2.5-flash',
+          model: 'gemini-3.8-flash',
           warnings: [],
         },
       },
       extraction_attempts: [
         {
           id: 'att-2', invoice_id: 'invoice-1', extraction_id: 'extract-1', extraction_version: 1,
-          provider: 'GEMINI', model: 'gemini-2.5-flash', attempt_number: 2, is_fallback: true,
+          provider: 'GEMINI', model: 'gemini-3.8-flash', attempt_number: 2, is_fallback: true,
           started_at: '2026-01-01T00:00:02Z', completed_at: '2026-01-01T00:00:03Z',
           status: 'SUCCESS', error_category: null, validation_status: 'PASSED', response_id: 'gem-1',
           consent_text_version: 'v2-multi-ai',
@@ -79,7 +79,7 @@ describe('invoice workflow UI', () => {
       ],
     }
     render(<InvoiceDetail token="token" invoice={geminiInvoice} onChange={vi.fn()} onManageConsent={vi.fn()}/>)
-    expect(screen.getByText(/GEMINI · gemini-2.5-flash/)).toBeTruthy()
+    expect(screen.getByText(/GEMINI · gemini-3.8-flash/)).toBeTruthy()
     expect(screen.getByText(/Fallback used \(OPENAI_RESPONSES → GEMINI\)/)).toBeTruthy()
     expect(screen.getByText(/Extraction attempts audit \(2\)/)).toBeTruthy()
   })

@@ -109,7 +109,7 @@ export function AIStatusCard({ token, compact = false }: { token: string; compac
             <div>
               <dt>Fallback provider</dt>
               <dd>
-                {status.fallback_provider ?? 'GEMINI'} · {status.fallback_model ?? 'gemini-2.5-flash'} (
+                {status.fallback_provider ?? 'GEMINI'} · {status.fallback_model ?? 'gemini-3.8-flash'} (
                 {status.fallback_available ? 'configured' : status.fallback_reason ?? 'unavailable'})
               </dd>
             </div>

@@ -26,7 +26,8 @@ _EXTRACTION_PROMPT = (
     "Use null for missing or unreadable values; never infer or invent "
     "numbers, dates, GSTINs, products or prices. Confidence is a "
     "subjective extraction signal, not factual certainty. For GSTIN, "
-    "preserve the text exactly. Dates must be YYYY-MM-DD when readable. "
+    "return only the exact 15-character GSTIN without labels or spaces, or null if absent. "
+    "Dates must be YYYY-MM-DD when readable. "
     "Currency must be a 3-letter ISO code such as INR when readable. "
     "Return only the JSON object matching the schema."
 )
@@ -254,6 +255,23 @@ class GeminiInvoiceExtractionProvider:
                             },
                         )
                         raise ProviderError(last_error, code="provider_timeout") from exc
+                elif status_code == 404 or "no longer available" in str(exc).lower():
+                    logger.warning(
+                        "gemini_extraction_failed",
+                        extra={
+                            "provider": self.provider_name,
+                            "model": self.model,
+                            "http_status": 404,
+                            "failure_category": "provider_model_not_found",
+                            "exception_class": exc_name,
+                            "safe_error": str(exc)[:160],
+                            "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+                        },
+                    )
+                    raise ProviderError(
+                        "Configured Gemini model is unavailable or retired.",
+                        code="provider_model_not_found",
+                    ) from exc
                 elif _is_retryable_status(status_code if isinstance(status_code, int) else None):
                     last_error = f"Gemini temporarily unavailable (HTTP {status_code})"
                     if attempt >= self.retries:
