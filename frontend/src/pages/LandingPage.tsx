@@ -14,7 +14,8 @@ import {
   Truck,
   X,
 } from 'lucide-react'
-import { BrandLogo, DemoDisclaimerBanner, StatusBadge } from '../components/ui'
+import { BrandLockup } from '../components/BrandLockup'
+import { DemoDisclaimerBanner, StatusBadge } from '../components/ui'
 import { navigate } from '../utils/router'
 
 type Props = {
@@ -62,7 +63,7 @@ export function LandingPage({ isAuthenticated = false, portalPath = '/merchant' 
               go('/')
             }}
           >
-            <BrandLogo />
+            <BrandLockup />
           </a>
 
           <nav className="landing-nav" aria-label="Primary navigation">
@@ -381,7 +382,7 @@ export function LandingPage({ isAuthenticated = false, portalPath = '/merchant' 
       <footer className="landing-footer">
         <div className="landing-container landing-footer-inner">
           <div>
-            <BrandLogo />
+            <BrandLockup />
             <p className="muted">
               HACKATHON PROTOTYPE · DATA NOVA · Not an official Paytm application or licensed insurer. All quotes are
               INDICATIVE / NON-BINDING and all policies are DEMO / SIMULATED / NO REAL COVERAGE.

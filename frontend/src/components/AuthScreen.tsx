@@ -3,7 +3,8 @@ import { ArrowLeft, ArrowUpRight, LockKeyhole } from 'lucide-react'
 import type { AuthSession } from '../services/auth'
 import type { PortalRole } from '../types/merchant'
 import { navigate } from '../utils/router'
-import { BrandLogo, DemoDisclaimerBanner } from './ui'
+import { BrandLockup } from './BrandLockup'
+import { DemoDisclaimerBanner } from './ui'
 
 type Props = {
   initialMode?: 'login' | 'register'
@@ -55,7 +56,7 @@ export function AuthScreen({ initialMode = 'login', supabaseAvailable, devAuthEn
     <main className="welcome-shell">
       <section className="welcome-card auth-card">
         <div className="auth-top-bar">
-          <BrandLogo />
+          <BrandLockup />
           <button type="button" className="btn-ghost btn-sm" onClick={() => navigate('/')}>
             <ArrowLeft size={14} /> Home
           </button>

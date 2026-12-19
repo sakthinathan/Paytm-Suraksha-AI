@@ -68,6 +68,7 @@ describe('suraksh(AI) portals and landing page', () => {
   it('renders public landing page at / with required branding and disclaimers', () => {
     render(<LandingPage />)
     expect(screen.getByRole('heading', { name: 'Intelligent protection for every merchant.' })).toBeTruthy()
+    expect(screen.getAllByText(/BUILD FOR INDIA · TEAM DATA NOVA/i).length).toBeGreaterThan(0)
     expect(screen.getAllByText(/HACKATHON PROTOTYPE · DATA NOVA/i).length).toBeGreaterThan(0)
     expect(screen.getAllByText(/ILLUSTRATIVE DEMO PRODUCT/i).length).toBeGreaterThan(0)
   })

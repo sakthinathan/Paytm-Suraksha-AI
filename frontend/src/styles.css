@@ -1,4 +1,5 @@
 @import './styles/tokens.css';
+@tailwind utilities;
 
 *, *::before, *::after {
   box-sizing: border-box;
