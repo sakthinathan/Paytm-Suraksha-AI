@@ -2776,3 +2776,177 @@ a {
     padding: 0 16px;
   }
 }
+
+
+/* Payment Event Simulator — responsive, collision-free form layout */
+.event-tool-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(260px, 0.85fr);
+  align-items: start;
+  gap: 20px;
+}
+
+.event-form-card,
+.event-rules-card {
+  min-width: 0;
+  padding: 22px;
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xs);
+}
+
+.event-form-card {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px;
+}
+
+.event-form-card > .event-demo-label,
+.event-form-card > h2,
+.event-form-card > p,
+.event-form-card > .event-alert,
+.event-form-card > .primary-button,
+.event-form-card > .created-event,
+.event-form-card > .evaluation-result {
+  grid-column: 1 / -1;
+}
+
+.event-form-card > h2 {
+  margin: 0;
+  color: var(--color-navy-900);
+  font-family: var(--font-display);
+  font-size: 20px;
+}
+
+.event-form-card > p {
+  margin: -6px 0 2px;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.event-form-card > label {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+  color: var(--color-navy-900);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.event-form-card input,
+.event-form-card select {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: 14px;
+}
+
+.event-form-card input:focus,
+.event-form-card select:focus {
+  outline: 2px solid var(--color-blue-600);
+  outline-offset: 1px;
+  border-color: var(--color-blue-600);
+}
+
+.event-form-card > .primary-button {
+  justify-self: start;
+  width: auto;
+  max-width: 100%;
+  margin-top: 2px;
+}
+
+.event-rules-card {
+  display: grid;
+  gap: 12px;
+}
+
+.event-rules-card h3,
+.event-rules-card p {
+  margin: 0;
+}
+
+.event-rules-card h3 {
+  color: var(--color-navy-900);
+  font-family: var(--font-display);
+  font-size: 17px;
+}
+
+.event-rules-card p,
+.event-rules-card li,
+.event-rules-card small {
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.event-rules-card ul {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.event-rules-card small {
+  display: block;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
+}
+
+.event-form-card .created-event,
+.event-form-card .evaluation-result {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.event-form-card .created-event {
+  display: grid;
+  gap: 10px;
+}
+
+.event-form-card .created-event .outline-button {
+  justify-self: start;
+}
+
+@media (max-width: 960px) {
+  .event-tool-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 600px) {
+  .event-form-card,
+  .event-rules-card {
+    padding: 16px;
+  }
+
+  .event-form-card {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .event-form-card > label,
+  .event-form-card > .event-demo-label,
+  .event-form-card > h2,
+  .event-form-card > p,
+  .event-form-card > .event-alert,
+  .event-form-card > .primary-button,
+  .event-form-card > .created-event,
+  .event-form-card > .evaluation-result {
+    grid-column: 1;
+  }
+
+  .event-form-card > .primary-button {
+    width: 100%;
+  }
+}
