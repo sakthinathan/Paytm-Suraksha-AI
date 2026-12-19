@@ -2950,3 +2950,102 @@ a {
     width: 100%;
   }
 }
+
+
+/* Invoice upload and review — clearer demo workflow */
+.upload-card {
+  display: grid;
+  gap: 14px;
+  width: 100%;
+  max-width: 820px;
+}
+.upload-card h2,
+.upload-card p { margin: 0; }
+.upload-card > p {
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.upload-card .ai-status-card { margin: 0; }
+.invoice-file-input {
+  position: relative;
+  box-sizing: border-box;
+  min-height: 170px;
+  padding: 28px 20px;
+  border: 2px dashed var(--color-blue-600);
+  border-radius: var(--radius-md);
+  background: var(--color-blue-50);
+  transition: background .15s ease, border-color .15s ease, box-shadow .15s ease;
+}
+.invoice-file-input:hover,
+.invoice-file-input.is-dragging {
+  background: var(--color-blue-100);
+  border-color: var(--color-navy-900);
+}
+.invoice-file-input:focus-within {
+  outline: 3px solid var(--color-blue-100);
+  outline-offset: 2px;
+}
+.invoice-file-input input:focus-visible {
+  outline: 2px solid var(--color-blue-600);
+}
+.invoice-file-input small {
+  max-width: 520px;
+  color: var(--color-text-secondary);
+  line-height: 1.5;
+}
+.invoice-remove-file {
+  justify-self: start;
+}
+.upload-progress {
+  position: relative;
+  min-height: 34px;
+}
+.upload-progress span {
+  min-width: 2px;
+  transition: width .15s ease;
+}
+.upload-progress small { font-variant-numeric: tabular-nums; }
+.invoice-private-note {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-subtle);
+}
+.invoice-detail-stack { display: grid; gap: 16px; min-width: 0; }
+.invoice-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.invoice-summary h2 { overflow-wrap: anywhere; }
+.extraction-card { display: grid; gap: 14px; min-width: 0; }
+.extraction-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.invoice-line-card {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-subtle);
+}
+.invoice-line-grid input,
+.invoice-header-grid input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+@media (max-width: 600px) {
+  .upload-card { padding: 16px; }
+  .invoice-header-grid,
+  .invoice-line-grid { grid-template-columns: minmax(0, 1fr); }
+  .invoice-summary { align-items: stretch; }
+  .invoice-summary > button { width: 100%; }
+  .invoice-review-actions > button { flex: 1 1 100%; }
+}
