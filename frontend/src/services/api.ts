@@ -107,6 +107,12 @@ export const getAIStatus = (token: string) => request<AIStatus>('/api/v1/ai/stat
 export const analyzeRestockingWithAI = (token: string, paymentEventId: string, invoiceId?: string) => request<RestockingAIAnalysis>('/api/v1/ai/restocking-analysis', token, { method: 'POST', body: JSON.stringify({ payment_event_id: paymentEventId, invoice_id: invoiceId ?? null }) })
 export const explainProtectionWithAI = (token: string, quoteId: string) => request<ProtectionAIExplanation>('/api/v1/ai/protection-explanation', token, { method: 'POST', body: JSON.stringify({ quote_id: quoteId }) })
 
+type InvoiceUploadResponse = {
+  invoice?: Invoice
+  duplicate?: boolean
+  detail?: string | Record<string, unknown>
+}
+
 export function uploadInvoice(token: string, file: File, onProgress: (progress: number) => void = () => {}) {
   return new Promise<{ invoice: Invoice; duplicate: boolean }>((resolve, reject) => {
     const form = new FormData(); form.append('file', file)
@@ -119,8 +125,17 @@ export function uploadInvoice(token: string, file: File, onProgress: (progress: 
     xhr.ontimeout = () => reject(new ApiError('Invoice upload timed out. Check your connection and try again.', 0, { code: 'upload_timeout' }))
     xhr.onabort = () => reject(new ApiError('Invoice upload was cancelled.', 0, { code: 'upload_aborted' }))
     xhr.onload = () => {
-      let body: { invoice?: Invoice; duplicate?: boolean; detail?: string | Record<string, unknown> } | null = null
-      try { body = JSON.parse(xhr.responseText || 'null') as typeof body } catch { /* handled as a safe HTTP error below */ }
+      let body: InvoiceUploadResponse | null = null
+      if (xhr.responseText) {
+        try {
+          const parsed: unknown = JSON.parse(xhr.responseText)
+          if (parsed && typeof parsed === 'object') {
+            body = parsed as InvoiceUploadResponse
+          }
+        } catch {
+          // Handled as a safe HTTP error below
+        }
+      }
       if (xhr.status < 200 || xhr.status >= 300 || !body?.invoice) {
         const detail = body?.detail
         const payload = typeof detail === 'object' && detail ? detail : {}

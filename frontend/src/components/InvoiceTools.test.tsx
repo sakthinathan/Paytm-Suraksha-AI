@@ -28,7 +28,7 @@ describe('invoice workflow UI', () => {
     const file = new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'large.pdf', { type: 'application/pdf' })
     fireEvent.change(screen.getByLabelText('Choose invoice'), { target: { files: [file] } })
     expect((await screen.findByRole('alert')).textContent).toContain('10 MB')
-    expect(screen.getByRole('button', { name: 'Upload invoice' })).toBeDisabled()
+    expect((screen.getByRole('button', { name: 'Upload invoice' }) as HTMLButtonElement).disabled).toBe(true)
     expect(mocks.uploadInvoice).not.toHaveBeenCalled()
   })
   it('submits a supported invoice and opens the returned record', async () => {
