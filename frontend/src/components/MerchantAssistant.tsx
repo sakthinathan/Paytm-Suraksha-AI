@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Bot, Send, Sparkles } from 'lucide-react'
 import { askMerchantAssistant } from '../services/api'
 import type { AssistantAnswer } from '../types/merchant'
+import { BrandLockup } from './BrandLockup'
 import { DemoDisclaimerBanner, ErrorState, LoadingState, StatusBadge } from './ui'
 
 const QUICK_PROMPTS = [
@@ -59,8 +60,8 @@ export function MerchantAssistant({
       <section className="panel-card">
         <div className="panel-head">
           <div>
-            <span className="eyebrow">MERCHANT AI ASSISTANT</span>
-            <h3>Ask about your invoices, restocking signals, quotes, and consent</h3>
+            <BrandLockup subtitle="MERCHANT AI ASSISTANT · DATA NOVA" />
+            <h3 style={{ marginTop: 12 }}>Ask about your invoices, restocking signals, quotes, and consent</h3>
           </div>
           <StatusBadge tone="info">
             <Bot size={14} /> Context-Grounded

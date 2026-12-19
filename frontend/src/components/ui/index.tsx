@@ -1,37 +1,16 @@
 import { useState, type ReactNode } from 'react'
 import { AlertTriangle, Bell, CheckCircle2, Info, Loader2, Menu, ShieldCheck, UploadCloud, X } from 'lucide-react'
+import { BrandLockup } from '../BrandLockup'
 
 export type BadgeTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger'
 
-export function BrandLogo({ compact = false }: { compact?: boolean }) {
-  return (
-    <div className="brand">
-      <div className="brand-mark" aria-hidden="true">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" role="img" aria-hidden="true">
-          <path
-            d="M12 2.5L20 5.7V11.8C20 16.9 16.6 21.2 12 22.7C7.4 21.2 4 16.9 4 11.8V5.7L12 2.5Z"
-            stroke="#00baf2"
-            strokeWidth="2"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M9 12.2L11.1 14.3L15.3 9.9"
-            stroke="#ffffff"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      </div>
-      <div>
-        <b className="brand-wordmark">
-          <span className="brand-suraksh">suraksh</span>
-          <span className="brand-ai">(AI)</span>
-        </b>
-        {!compact ? <small>HACKATHON PROTOTYPE · DATA NOVA</small> : null}
-      </div>
-    </div>
-  )
+export function BrandLogo({
+  subtitle,
+}: {
+  compact?: boolean
+  subtitle?: string
+}) {
+  return <BrandLockup subtitle={subtitle} />
 }
 
 export const BrandMark = BrandLogo
