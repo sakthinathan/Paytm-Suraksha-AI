@@ -52,8 +52,8 @@ export function AIStatusCard({ token, compact = false }: { token: string; compac
 
   if (!status) return null
 
-  const tone = !status.available ? 'danger' : status.is_simulated ? 'warning' : 'success'
-  const modeLabel = status.is_simulated ? 'SIMULATED DEMO MODE' : 'REAL AI MODE'
+  const tone = !status.available ? 'danger' : status.is_simulated || status.status_label === 'CONFIGURED_UNVERIFIED' ? 'warning' : 'success'
+  const modeLabel = status.is_simulated ? 'SIMULATED DEMO MODE' : status.status_label === 'CONFIGURED_UNVERIFIED' ? 'REAL AI · UNVERIFIED' : 'REAL AI MODE'
 
   return (
     <section

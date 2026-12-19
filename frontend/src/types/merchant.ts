@@ -96,7 +96,7 @@ export interface AIStatus {
   provider: string
   model: string
   available: boolean
-  status_label: 'READY' | 'SIMULATED_DEMO' | 'UNAVAILABLE'
+  status_label: 'READY' | 'CONFIGURED_UNVERIFIED' | 'SIMULATED_DEMO' | 'UNAVAILABLE'
   reason: string
   is_simulated: boolean
   last_success_at: string | null

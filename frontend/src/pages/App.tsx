@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Bot, Clock3, CreditCard, FileText, LogOut, ShieldCheck, Store, UserRound } from 'lucide-react'
 import { AIStatusCard } from '../components/AIStatusCard'
 import { AuthScreen } from '../components/AuthScreen'
@@ -83,21 +83,33 @@ export default function App() {
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
+  const loadedUserIdRef = useRef<string | null>(null)
+  const consentsLoadedForRef = useRef<string | null>(null)
+
+  const applySession = useCallback((next: AuthSession | null) => {
+    setSession(prev => {
+      if (prev === next) return prev
+      if (prev && next && prev.accessToken === next.accessToken && prev.userId === next.userId) {
+        return prev
+      }
+      return next
+    })
+  }, [])
 
   useEffect(() => {
     let active = true
     restoreSession()
       .then(value => {
-        if (active) setSession(value)
+        if (active) applySession(value)
       })
       .catch(reason => setError(reason instanceof Error ? reason.message : 'Could not restore sign in.'))
       .finally(() => {
         if (active) setLoading(false)
       })
     return watchSession(value => {
-      if (active) setSession(value)
+      if (active) applySession(value)
     })
-  }, [])
+  }, [applySession])
 
   const loadProfile = useCallback(async (current: AuthSession) => {
     setError('')
@@ -120,15 +132,26 @@ export default function App() {
   }, [])
 
   useEffect(() => {
+    if (!session) {
+      loadedUserIdRef.current = null
+      consentsLoadedForRef.current = null
+      setMerchant(null)
+      setConsents([])
+      setHistory([])
+      setProfileMissing(false)
+      setRoleReady(false)
+      return
+    }
+    // Preserve loaded portal state across token refreshes for the same user (prevents UI reload flashes).
+    if (loadedUserIdRef.current === session.userId) {
+      return
+    }
+    loadedUserIdRef.current = session.userId
+    let active = true
     setMerchant(null)
     setConsents([])
     setHistory([])
     setProfileMissing(false)
-    if (!session) {
-      setRoleReady(false)
-      return
-    }
-    let active = true
     setRoleReady(false)
     getAuthMe(session.accessToken)
       .then(me => {
@@ -140,6 +163,7 @@ export default function App() {
       .catch(reason => {
         if (!active) return
         if (reason instanceof ApiError && reason.status === 401) {
+          loadedUserIdRef.current = null
           void logout(session.isLocal)
           setSession(null)
           setError('Your session has expired. Please sign in again.')
@@ -156,14 +180,26 @@ export default function App() {
     }
   }, [session, loadProfile])
 
+  useEffect(() => {
+    if (session && roleReady && (pathname === '/login' || pathname === '/register')) {
+      navigate(rolePortalPath(role), true)
+    }
+  }, [session, roleReady, role, pathname])
+
   const refreshConsents = useCallback(async () => {
     if (!session) return
     const values = await getCurrentConsents(session.accessToken)
     setConsents(values)
+    consentsLoadedForRef.current = session.userId
   }, [session])
 
   useEffect(() => {
-    if (session && merchant && (view === 'consent' || view === 'overview' || view === 'profile')) {
+    if (
+      session &&
+      merchant &&
+      consentsLoadedForRef.current !== session.userId &&
+      (view === 'consent' || view === 'overview' || view === 'profile')
+    ) {
       void refreshConsents().catch(reason => setError(reason.message))
     }
   }, [session, merchant, view, refreshConsents])
@@ -242,8 +278,11 @@ export default function App() {
 
   if (pathname === '/login' || pathname === '/register') {
     if (session) {
-      navigate(rolePortalPath(role), true)
-      return null
+      return (
+        <main className="loading-screen">
+          <LoadingState label="Redirecting to your portal…" />
+        </main>
+      )
     }
     return (
       <AuthScreen
