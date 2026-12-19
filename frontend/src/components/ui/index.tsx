@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { AlertTriangle, Bell, CheckCircle2, Info, Loader2, Menu, ShieldCheck, UploadCloud, X } from 'lucide-react'
 
 export type BadgeTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger'
@@ -431,12 +431,15 @@ export function FileUpload({
   label?: string
   hint?: string
 }) {
+  const [dragging, setDragging] = useState(false)
   return (
     <label
-      className="invoice-file-input"
-      onDragOver={event => event.preventDefault()}
+      className={`invoice-file-input${dragging ? ' is-dragging' : ''}`}
+      onDragOver={event => { event.preventDefault(); setDragging(true) }}
+      onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false) }}
       onDrop={event => {
         event.preventDefault()
+        setDragging(false)
         const dropped = event.dataTransfer.files?.[0] ?? null
         if (dropped) onFileChange(dropped)
       }}
