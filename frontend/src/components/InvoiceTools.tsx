@@ -25,19 +25,24 @@ const lineFields: { key: keyof InvoiceLine; label: string; type?: string }[] = [
 
 export function InvoiceUploader({ token, onUploaded, onManageConsent }: { token: string; onUploaded: (invoice: Invoice) => void; onManageConsent: () => void }) {
   const [file, setFile] = useState<File | null>(null); const [progress, setProgress] = useState(0); const [busy, setBusy] = useState(false); const [error, setError] = useState('')
+  function selectFile(selected: File | null) {
+    setError('')
+    if (!selected) { setFile(null); return }
+    const name = selected.name.toLowerCase()
+    if (!(name.endsWith('.pdf') || name.endsWith('.jpg') || name.endsWith('.jpeg') || name.endsWith('.png'))) { setFile(null); setError('Use a PDF, JPEG or PNG file.'); return }
+    if (selected.size <= 0) { setFile(null); setError('The selected file is empty.'); return }
+    if (selected.size > MAX_FILE_BYTES) { setFile(null); setError('Maximum invoice size is 10 MB.'); return }
+    setFile(selected)
+  }
   async function submit() {
     setError('')
     if (!file) { setError('Choose a PDF, JPEG or PNG invoice.'); return }
-    if (file.size <= 0) { setError('The selected file is empty.'); return }
-    if (file.size > MAX_FILE_BYTES) { setError('Maximum invoice size is 10 MB.'); return }
-    const name = file.name.toLowerCase()
-    if (!(name.endsWith('.pdf') || name.endsWith('.jpg') || name.endsWith('.jpeg') || name.endsWith('.png'))) { setError('Use a PDF, JPEG or PNG file.'); return }
     setBusy(true); setProgress(0)
     try { const result = await uploadInvoice(token, file, setProgress); onUploaded(result.invoice) }
     catch (reason) { if (reason instanceof ApiError && reason.status === 403) setError('Invoice processing consent is required before uploading.'); else setError(reason instanceof Error ? reason.message : 'Could not upload the invoice.') }
     finally { setBusy(false) }
   }
-  return <section className="invoice-card upload-card"><span className="invoice-demo-label">PRIVATE INVOICE · DEMO PROTOTYPE</span><h2>Upload a purchase invoice</h2><AIStatusCard token={token} compact/><p>Accepted files: PDF, JPEG or PNG. Maximum size 10 MB. PDF files may contain up to 10 pages.</p><FileUpload file={file} accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" onFileChange={selected => { setFile(selected); setError('') }}/>{busy && <div className="upload-progress" role="status"><span style={{ width: `${progress}%` }}/><small>{progress ? `Uploading ${progress}%` : 'Uploading invoice…'}</small></div>}{error && <div className="invoice-alert" role="alert">{error}{error.includes('consent') && <button className="text-button grant-button" onClick={onManageConsent}>Review consent →</button>}</div>}<button className="primary-button" disabled={busy || !file} onClick={() => void submit()}>{busy ? 'Uploading…' : 'Upload invoice'}</button><p className="invoice-private-note">Stored privately. Only this signed-in merchant can access the file and extraction.</p></section>
+  return <section className="invoice-card upload-card"><span className="invoice-demo-label">PRIVATE INVOICE · DEMO PROTOTYPE</span><h2>Upload a purchase invoice</h2><AIStatusCard token={token} compact/><p>Accepted files: PDF, JPEG or PNG. Maximum size 10 MB. PDF files may contain up to 10 pages.</p><FileUpload file={file} accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" onFileChange={selectFile}/>{file && !busy && <button type="button" className="text-button invoice-remove-file" onClick={() => selectFile(null)}>Remove selected file</button>}{busy && <div className="upload-progress" role="progressbar" aria-label="Invoice upload progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><span style={{ width: `${progress}%` }}/><small>{progress ? `Uploading ${progress}%` : 'Uploading invoice…'}</small></div>}{error && <div className="invoice-alert" role="alert">{error}{error.includes('consent') && <button className="text-button grant-button" onClick={onManageConsent}>Review consent →</button>}</div>}<button className="primary-button" disabled={busy || !file} onClick={() => void submit()}>{busy ? 'Uploading…' : 'Upload invoice'}</button><p className="invoice-private-note">Stored privately. Only this signed-in merchant can access the file and extraction.</p></section>
 }
 
 export function InvoiceHistory({ token, onSelect }: { token: string; onSelect: (invoice: Invoice) => void }) {

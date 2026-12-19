@@ -23,6 +23,14 @@ describe('invoice workflow UI', () => {
   it('rejects unsupported files before upload', async () => {
     render(<InvoiceUploader token="token" onUploaded={vi.fn()} onManageConsent={vi.fn()}/>); const file = new File(['no'], 'invoice.txt', { type: 'text/plain' }); fireEvent.change(screen.getByLabelText('Choose invoice'), { target: { files: [file] } }); fireEvent.click(screen.getByRole('button', { name: 'Upload invoice' })); expect((await screen.findByRole('alert')).textContent).toContain('PDF, JPEG or PNG'); expect(mocks.uploadInvoice).not.toHaveBeenCalled()
   })
+  it('rejects an oversized file immediately when selected', async () => {
+    render(<InvoiceUploader token="token" onUploaded={vi.fn()} onManageConsent={vi.fn()}/>)
+    const file = new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'large.pdf', { type: 'application/pdf' })
+    fireEvent.change(screen.getByLabelText('Choose invoice'), { target: { files: [file] } })
+    expect((await screen.findByRole('alert')).textContent).toContain('10 MB')
+    expect(screen.getByRole('button', { name: 'Upload invoice' })).toBeDisabled()
+    expect(mocks.uploadInvoice).not.toHaveBeenCalled()
+  })
   it('submits a supported invoice and opens the returned record', async () => {
     mocks.uploadInvoice.mockResolvedValue({ invoice: base, duplicate: false }); const onUploaded = vi.fn(); render(<InvoiceUploader token="token" onUploaded={onUploaded} onManageConsent={vi.fn()}/>); const file = new File(['%PDF-1.4'], 'invoice.pdf', { type: 'application/pdf' }); fireEvent.change(screen.getByLabelText('Choose invoice'), { target: { files: [file] } }); fireEvent.click(screen.getByRole('button', { name: 'Upload invoice' })); await waitFor(() => expect(onUploaded).toHaveBeenCalledWith(base)); expect(mocks.uploadInvoice).toHaveBeenCalled()
   })
