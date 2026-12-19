@@ -5,12 +5,18 @@ import { ApiError, analyzeRestockingWithAI, evaluateEvent, getEvents, getRiskEve
 const eventTypes: EventType[] = ['supplier_payment', 'customer_payment', 'refund', 'cash_withdrawal', 'utility_payment', 'other']
 const categories: PaymentCategory[] = ['inventory_restock', 'inventory_purchase', 'other']
 
+// datetime-local inputs expect the browser's local wall-clock time, not UTC.
+export function toLocalDateTimeInputValue(date: Date) {
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
 export function PaymentEventSimulator({ token, onManageConsent, onCreated }: { token: string; onManageConsent: () => void; onCreated: (event: PaymentEvent) => void }) {
   const [eventType, setEventType] = useState<EventType>('supplier_payment')
   const [amount, setAmount] = useState('15000')
   const [category, setCategory] = useState<PaymentCategory>('inventory_restock')
   const [reference, setReference] = useState('DEMO-SUP-001')
-  const [time, setTime] = useState(() => new Date().toISOString().slice(0, 16))
+  const [time, setTime] = useState(() => toLocalDateTimeInputValue(new Date()))
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [created, setCreated] = useState<PaymentEvent | null>(null)
