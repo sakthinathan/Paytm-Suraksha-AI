@@ -248,3 +248,20 @@ def dismiss_quote(
 ) -> QuotePreviewRead:
     del payload  # A dismissal reason is intentionally not retained in this demo.
     return _change_quote(quote_id, "dismiss", user, db)
+
+
+@router.get("/insights")
+def get_insurance_insights(
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    from app.services.recommendations import build_insurance_recommendations
+
+    merchant = _merchant(db, user)
+    _require_content_consents(db, user, merchant, "insurance_insights")
+    return build_insurance_recommendations(
+        db,
+        merchant,
+        actor_auth_user_id=user.id,
+        record_audit=True,
+    )

@@ -194,6 +194,9 @@ export const revokeConsumerConsent = (token: string, consentId: string) =>
 export const getConsumerCatalogue = (token: string) => request<ConsumerCatalogueResponse>('/api/v1/consumer/catalogue', token)
 export const getConsumerHistory = (token: string) => request<ConsumerHistoryResponse>('/api/v1/consumer/history', token)
 
+export const getInsuranceInsights = (token: string) =>
+  request<import('../types/merchant').InsuranceInsights>('/api/v1/insurance/insights', token)
+
 export const getAdminOverview = (token: string) => request<AdminOverview>('/api/v1/admin/overview', token)
 export const getAdminMerchants = (token: string) => request<AdminMerchantRow[]>('/api/v1/admin/merchants', token)
 export const getAdminConsumers = (token: string) => request<AdminConsumerRow[]>('/api/v1/admin/consumers', token)

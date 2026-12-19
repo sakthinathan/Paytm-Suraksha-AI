@@ -332,3 +332,42 @@ export interface AdminAISummary {
   provider: string
   model: string
 }
+
+export interface InsuranceRecommendation {
+  category: string
+  title: string
+  relevance_reason: string
+  evidence: string[]
+  risks_addressed: string[]
+  key_exclusions: string[]
+  missing_information: string[]
+  catalogue_available: boolean
+  matching_product_code: string | null
+  matching_product_id: string | null
+  matching_product_name: string | null
+  catalogue_version: string | null
+  quote_available: boolean
+  data_freshness: string | null
+  data_basis: string
+  demo_only: boolean
+  disclosures: string[]
+}
+
+export interface InsuranceInsights {
+  merchant_business_type: string
+  purchase_intelligence: {
+    merchant_business_type: string
+    confirmed_invoice_count: number
+    unconfirmed_invoice_count: number
+    total_confirmed_purchase_spend: string
+    total_confirmed_tax: string
+    suppliers: string[]
+    detected_categories: string[]
+    latest_confirmed_at: string | null
+    data_basis: string
+  }
+  potential_risk_categories: string[]
+  recommendations: InsuranceRecommendation[]
+  catalogue_versions: string[]
+  disclosures: string[]
+}
