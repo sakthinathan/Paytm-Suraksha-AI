@@ -226,7 +226,9 @@ def process_invoice(
             status_code=403, detail={"code": "INVOICE_PROCESSING_CONSENT_REQUIRED"}
         ) from exc
     except ProviderError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=502, detail={"code": exc.code, "message": str(exc)}
+        ) from exc
     return invoice_read(db, processed)
 
 

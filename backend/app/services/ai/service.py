@@ -182,7 +182,13 @@ class AIService:
             return result
         except Exception as exc:
             _tracker.record_error(str(exc))
-            logger.warning("ai_invoice_extraction_failed", extra={"error_type": type(exc).__name__})
+            logger.warning(
+                "ai_invoice_extraction_failed",
+                extra={
+                    "error_type": type(exc).__name__,
+                    "error_code": getattr(exc, "code", "unknown"),
+                },
+            )
             raise
 
     def analyze_restocking(self, context: dict[str, Any]) -> tuple[RestockingAnalysisPayload, StructuredAIResponse]:

@@ -19,7 +19,7 @@ class _AIServiceExtractionAdapter:
         try:
             return self._ai.extract_invoice(content, content_type)
         except AIUnavailableError as exc:
-            raise ProviderError(str(exc)) from exc
+            raise ProviderError(str(exc), code=exc.code) from exc
 
 
 def get_extraction_provider(settings: Settings | None = None) -> InvoiceExtractionProvider:

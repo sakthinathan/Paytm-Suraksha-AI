@@ -58,7 +58,7 @@ class OpenAIAIProvider:
         try:
             return self._extractor.extract(content, content_type)
         except ProviderError as exc:
-            raise AIUnavailableError(str(exc)) from exc
+            raise AIUnavailableError(str(exc), code=exc.code) from exc
 
     def generate_structured(
         self,

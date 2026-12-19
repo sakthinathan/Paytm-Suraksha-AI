@@ -7,6 +7,10 @@ from app.schemas.invoices import InvoiceDocumentData
 class ProviderError(Exception):
     """Safe provider error; never includes document contents or credentials."""
 
+    def __init__(self, message: str, *, code: str = "provider_error") -> None:
+        super().__init__(message)
+        self.code = code
+
 
 @dataclass(frozen=True)
 class ExtractionResult:

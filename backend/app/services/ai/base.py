@@ -12,9 +12,16 @@ from app.services.invoices.providers.base import ExtractionResult
 class AIUnavailableError(Exception):
     """Raised when a mandatory real AI capability is unavailable or misconfigured."""
 
+    def __init__(self, message: str, *, code: str = "ai_unavailable") -> None:
+        super().__init__(message)
+        self.code = code
+
 
 class AIConfigurationError(AIUnavailableError):
     """Raised when real AI provider configuration or API key validation fails."""
+
+    def __init__(self, message: str, *, code: str = "ai_configuration_error") -> None:
+        super().__init__(message, code=code)
 
 
 @dataclass(frozen=True)
