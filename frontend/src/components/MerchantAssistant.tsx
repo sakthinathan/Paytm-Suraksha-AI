@@ -60,7 +60,7 @@ export function MerchantAssistant({
       <section className="panel-card">
         <div className="panel-head">
           <div>
-            <BrandLockup subtitle="MERCHANT AI ASSISTANT · DATA NOVA" />
+            <BrandLockup subtitle="MERCHANT AI ASSISTANT · DATA NOVA" tone="light" />
             <h3 style={{ marginTop: 12 }}>Ask about your invoices, restocking signals, quotes, and consent</h3>
           </div>
           <StatusBadge tone="info">

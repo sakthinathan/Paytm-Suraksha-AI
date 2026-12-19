@@ -10,7 +10,7 @@ export function BrandLogo({
   compact?: boolean
   subtitle?: string
 }) {
-  return <BrandLockup subtitle={subtitle} />
+  return <BrandLockup subtitle={subtitle} tone="light" />
 }
 
 export const BrandMark = BrandLogo

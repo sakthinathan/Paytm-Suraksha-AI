@@ -63,7 +63,7 @@ export function LandingPage({ isAuthenticated = false, portalPath = '/merchant' 
               go('/')
             }}
           >
-            <BrandLockup />
+            <BrandLockup tone="light" />
           </a>
 
           <nav className="landing-nav" aria-label="Primary navigation">
@@ -382,7 +382,7 @@ export function LandingPage({ isAuthenticated = false, portalPath = '/merchant' 
       <footer className="landing-footer">
         <div className="landing-container landing-footer-inner">
           <div>
-            <BrandLockup />
+            <BrandLockup tone="light" />
             <p className="muted">
               HACKATHON PROTOTYPE · DATA NOVA · Not an official Paytm application or licensed insurer. All quotes are
               INDICATIVE / NON-BINDING and all policies are DEMO / SIMULATED / NO REAL COVERAGE.

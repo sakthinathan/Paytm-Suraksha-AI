@@ -25,4 +25,15 @@ describe('BrandLockup', () => {
     expect(container.innerHTML).toContain('dark:text-slate-300')
     expect(container.innerHTML).toContain('dark:text-slate-400')
   })
+
+  it('uses explicit readable light-surface colors when tone is light (no dark overrides)', () => {
+    const { container } = render(<BrandLockup tone="light" />)
+    expect(container.innerHTML).toContain('text-[#002970]')
+    expect(container.innerHTML).toContain('text-[#334155]')
+    expect(container.innerHTML).toContain('text-[#00BAF2]')
+    expect(container.innerHTML).toContain('text-[#64748B]')
+    expect(container.innerHTML).not.toContain('dark:text-white')
+    expect(container.innerHTML).not.toContain('dark:text-slate-300')
+    expect(container.innerHTML).not.toContain('dark:text-slate-400')
+  })
 })
