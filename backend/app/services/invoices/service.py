@@ -592,6 +592,8 @@ def process_invoice(
         )
         db.commit()
         if isinstance(exc, ProviderError):
+            if error_code == "MULTI_PROVIDER_CONSENT_REQUIRED":
+                raise ProviderError(str(exc), code=error_code) from exc
             raise ProviderError(
                 ALL_PROVIDERS_FAILED_MESSAGE,
                 code=error_code,

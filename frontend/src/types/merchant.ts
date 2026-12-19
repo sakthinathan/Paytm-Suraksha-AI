@@ -34,6 +34,12 @@ export type CurrentConsent = {
   purpose: string
   status: 'not_granted' | 'granted' | 'revoked'
   current_record: ConsentRecord | null
+  current_version?: string | null
+  latest_version?: string
+  latest_disclosure?: string | null
+  upgrade_required?: boolean
+  multi_provider_authorized?: boolean
+  provider_scope?: string[]
 }
 
 export type EventType = 'supplier_payment' | 'customer_payment' | 'refund' | 'cash_withdrawal' | 'utility_payment' | 'other'
