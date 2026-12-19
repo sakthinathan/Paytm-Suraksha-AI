@@ -3,6 +3,7 @@ import { Bot, Clock3, CreditCard, FileText, LogOut, ShieldCheck, Store, UserRoun
 import { AccountMenu } from '../components/AccountMenu'
 import { AccountSettingsView, HelpSupportView } from '../components/AccountSupportPages'
 import { AIStatusCard } from '../components/AIStatusCard'
+import { InsuranceInsightsCard } from '../components/InsuranceInsightsCard'
 import { AuthScreen } from '../components/AuthScreen'
 import { ConsentHistory } from '../components/ConsentHistory'
 import { ConsentPreferences } from '../components/ConsentPreferences'
@@ -549,6 +550,11 @@ export default function App() {
               <DemoDisclaimerBanner />
 
               <AIStatusCard token={session.accessToken} />
+
+              <InsuranceInsightsCard
+                token={session.accessToken}
+                onViewQuotes={() => setView('insurance')}
+              />
 
               <ActionCard
                 eyebrow="YOUR PRIVACY, YOUR CHOICE"

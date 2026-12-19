@@ -273,6 +273,34 @@ def ask_merchant_assistant(
         )
     )
 
+    purchase_summary: dict[str, object] | None = None
+    recommended_categories: list[dict[str, object]] = []
+    if "invoice_processing" in active_consents:
+        from app.services.recommendations import build_insurance_recommendations
+
+        insights = build_insurance_recommendations(db, merchant, record_audit=False)
+        pi = insights["purchase_intelligence"]
+        purchase_summary = {
+            "confirmed_invoice_count": pi["confirmed_invoice_count"],
+            "unconfirmed_invoice_count": pi["unconfirmed_invoice_count"],
+            "total_confirmed_purchase_spend": pi["total_confirmed_purchase_spend"],
+            "detected_categories": pi["detected_categories"],
+            "suppliers": pi["suppliers"],
+            "data_basis": pi["data_basis"],
+        }
+        recommended_categories = [
+            {
+                "category": rec["category"],
+                "title": rec["title"],
+                "catalogue_available": rec["catalogue_available"],
+                "matching_product_name": rec["matching_product_name"],
+                "relevance_reason": rec["relevance_reason"],
+                "key_exclusions": rec["key_exclusions"],
+                "missing_information": rec["missing_information"],
+            }
+            for rec in insights["recommendations"]
+        ]
+
     context = {
         "merchant": {
             "business_name": merchant.business_name,
@@ -281,6 +309,8 @@ def ask_merchant_assistant(
             "state": merchant.state,
             "active_consents": active_consents,
         },
+        "confirmed_purchase_intelligence": purchase_summary,
+        "recommended_insurance_categories": recommended_categories,
         "recent_invoices": [
             {
                 "id": str(inv.id),
@@ -302,7 +332,12 @@ def ask_merchant_assistant(
             for p in policies
         ],
         "approved_catalogue": [
-            {"name": prod.name, "version": prod.version, "summary": prod.description}
+            {
+                "name": prod.name,
+                "version": prod.version,
+                "summary": prod.description,
+                "exclusions": prod.exclusions,
+            }
             for prod in products
         ],
     }

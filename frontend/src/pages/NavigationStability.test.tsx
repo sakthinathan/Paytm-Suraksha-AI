@@ -43,6 +43,7 @@ vi.mock('../services/api', () => ({
   getEvents: vi.fn(async () => []),
   getRiskEvents: vi.fn(async () => []),
   getInvoices: vi.fn(async () => []),
+  getInsuranceInsights: vi.fn(async () => null),
   getInsuranceQuotes: vi.fn(async () => []),
   getSimulatedPolicies: vi.fn(async () => ({
     policy_status: 'SIMULATED_POLICY_HISTORY',

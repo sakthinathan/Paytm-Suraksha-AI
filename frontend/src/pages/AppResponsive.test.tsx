@@ -20,6 +20,7 @@ vi.mock('../services/api', () => ({
   getRiskEvents: vi.fn(async () => []),
   getInvoices: vi.fn(async () => []),
   getInsuranceQuotes: vi.fn(async () => []),
+  getInsuranceInsights: vi.fn(async () => null),
   getSimulatedPolicies: vi.fn(async () => ({ policy_status: 'SIMULATED_POLICY_HISTORY', simulation: true, is_real_policy: false, coverage_is_active: false, policies: [] })),
   getAIStatus: vi.fn(async () => ({ mode: 'simulated', provider: 'MOCK_PROVIDER', model: 'simulated-demo-v1', available: true, status_label: 'SIMULATED_DEMO', reason: 'Simulated demo mode', is_simulated: true, last_success_at: null, last_error_at: null, last_error: null })),
   analyzeRestockingWithAI: vi.fn(),
