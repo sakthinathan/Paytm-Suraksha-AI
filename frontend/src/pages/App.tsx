@@ -8,7 +8,7 @@ import { DemoWalkthrough } from '../components/DemoWalkthrough'
 import { EventDetails, EventHistory, PaymentEventSimulator, RestockingHistory } from '../components/EventTools'
 import { InsuranceWorkspace } from '../components/InsuranceTools'
 import { InvoiceDetail, InvoiceHistory, InvoiceUploader } from '../components/InvoiceTools'
-import { MerchantAssistant } from '../components/MerchantAssistant'
+import { MerchantAssistant, type AssistantHistoryItem } from '../components/MerchantAssistant'
 import { MerchantProfileForm } from '../components/MerchantProfileForm'
 import { AdminPortal } from './AdminPortal'
 import { ConsumerPortal } from './ConsumerPortal'
@@ -66,6 +66,30 @@ function rolePortalPath(role: PortalRole): string {
   return '/merchant'
 }
 
+const VIEW_PATHS: Partial<Record<View, string>> = {
+  overview: '/merchant',
+  profile: '/merchant/profile',
+  consent: '/merchant/consent',
+  history: '/merchant/history',
+  simulator: '/merchant/simulator',
+  events: '/merchant/events',
+  opportunities: '/merchant/opportunities',
+  'invoice-upload': '/merchant/invoice-upload',
+  'invoice-history': '/merchant/invoice-history',
+  insurance: '/merchant/insurance',
+  assistant: '/merchant/assistant',
+}
+
+function viewFromPathname(pathname: string): View {
+  const clean = pathname.replace(/\/+$/, '') || '/'
+  if (!clean.startsWith('/merchant/')) return 'overview'
+  const slug = clean.slice('/merchant/'.length)
+  for (const [viewKey, pathValue] of Object.entries(VIEW_PATHS)) {
+    if (pathValue === `/merchant/${slug}`) return viewKey as View
+  }
+  return 'overview'
+}
+
 export default function App() {
   const pathname = usePathname()
   const [session, setSession] = useState<AuthSession | null>(null)
@@ -75,19 +99,46 @@ export default function App() {
   const [profileMissing, setProfileMissing] = useState(false)
   const [consents, setConsents] = useState<CurrentConsent[]>([])
   const [history, setHistory] = useState<ConsentRecord[]>([])
-  const [view, setView] = useState<View>('overview')
+  const [view, setViewState] = useState<View>(() => viewFromPathname(pathname))
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [selectedEvent, setSelectedEvent] = useState<PaymentEvent | null>(null)
   const [selectedRisk, setSelectedRisk] = useState<RiskEvent | null>(null)
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null)
+  const [assistantHistory, setAssistantHistory] = useState<AssistantHistoryItem[]>([])
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const loadedUserIdRef = useRef<string | null>(null)
+  const roleReadyRef = useRef(false)
   const consentsLoadedForRef = useRef<string | null>(null)
+  const authSeqRef = useRef(0)
 
-  const applySession = useCallback((next: AuthSession | null) => {
+  const setView = useCallback((nextView: View) => {
+    setViewState(nextView)
+    const targetPath = VIEW_PATHS[nextView]
+    if (targetPath && window.location.pathname !== targetPath) {
+      navigate(targetPath)
+    }
+  }, [])
+
+  // Keep view synced with browser Back/Forward navigation on /merchant/* routes
+  const lastPathnameRef = useRef(pathname)
+  useEffect(() => {
+    if (lastPathnameRef.current === pathname) return
+    lastPathnameRef.current = pathname
+    if (!pathname.startsWith('/merchant')) return
+    setViewState(viewFromPathname(pathname))
+  }, [pathname])
+
+  const applySession = useCallback((next: AuthSession | null, event?: string) => {
     setSession(prev => {
+      if (event === 'SIGNED_OUT') {
+        return null
+      }
+      // Guard against transient empty emissions when a session is already active.
+      if (!next && prev && event && event !== 'SIGNED_OUT') {
+        return prev
+      }
       if (prev === next) return prev
       if (prev && next && prev.accessToken === next.accessToken && prev.userId === next.userId) {
         return prev
@@ -100,28 +151,32 @@ export default function App() {
     let active = true
     restoreSession()
       .then(value => {
-        if (active) applySession(value)
+        if (active) applySession(value, 'INITIAL_SESSION')
       })
       .catch(reason => setError(reason instanceof Error ? reason.message : 'Could not restore sign in.'))
       .finally(() => {
         if (active) setLoading(false)
       })
-    return watchSession(value => {
-      if (active) applySession(value)
+    return watchSession((value, event) => {
+      if (active) applySession(value, event)
     })
   }, [applySession])
 
-  const loadProfile = useCallback(async (current: AuthSession) => {
+  const loadProfile = useCallback(async (current: AuthSession, seq?: number) => {
     setError('')
     try {
       const result = await getMyProfile(current.accessToken)
+      if (seq !== undefined && seq !== authSeqRef.current) return
       setMerchant(result)
       setProfileMissing(false)
     } catch (reason) {
+      if (seq !== undefined && seq !== authSeqRef.current) return
       if (reason instanceof ApiError && reason.status === 404) {
         setMerchant(null)
         setProfileMissing(true)
       } else if (reason instanceof ApiError && reason.status === 401) {
+        loadedUserIdRef.current = null
+        roleReadyRef.current = false
         void logout(current.isLocal)
         setSession(null)
         setError('Your sign-in expired. Please sign in again.')
@@ -133,19 +188,23 @@ export default function App() {
 
   useEffect(() => {
     if (!session) {
+      authSeqRef.current += 1
       loadedUserIdRef.current = null
+      roleReadyRef.current = false
       consentsLoadedForRef.current = null
       setMerchant(null)
       setConsents([])
       setHistory([])
+      setAssistantHistory([])
       setProfileMissing(false)
       setRoleReady(false)
       return
     }
-    // Preserve loaded portal state across token refreshes for the same user (prevents UI reload flashes).
-    if (loadedUserIdRef.current === session.userId) {
+    // Preserve loaded portal state across token refreshes & tab visibility events for the same user.
+    if (loadedUserIdRef.current === session.userId && roleReadyRef.current) {
       return
     }
+    const seq = ++authSeqRef.current
     loadedUserIdRef.current = session.userId
     let active = true
     setMerchant(null)
@@ -155,15 +214,17 @@ export default function App() {
     setRoleReady(false)
     getAuthMe(session.accessToken)
       .then(me => {
-        if (!active) return
+        if (!active || seq !== authSeqRef.current) return
         setRole(me.role)
+        roleReadyRef.current = true
         setRoleReady(true)
-        if (me.role === 'MERCHANT') void loadProfile(session)
+        if (me.role === 'MERCHANT') void loadProfile(session, seq)
       })
       .catch(reason => {
-        if (!active) return
+        if (!active || seq !== authSeqRef.current) return
         if (reason instanceof ApiError && reason.status === 401) {
           loadedUserIdRef.current = null
+          roleReadyRef.current = false
           void logout(session.isLocal)
           setSession(null)
           setError('Your session has expired. Please sign in again.')
@@ -172,11 +233,16 @@ export default function App() {
         }
         const fallbackRole = session.role ?? 'MERCHANT'
         setRole(fallbackRole)
+        roleReadyRef.current = true
         setRoleReady(true)
-        if (fallbackRole === 'MERCHANT') void loadProfile(session)
+        if (fallbackRole === 'MERCHANT') void loadProfile(session, seq)
       })
     return () => {
       active = false
+      // If unmounted before initial role resolution finished (e.g. StrictMode), allow retry cleanly.
+      if (!roleReadyRef.current) {
+        loadedUserIdRef.current = null
+      }
     }
   }, [session, loadProfile])
 
@@ -258,7 +324,7 @@ export default function App() {
   }
 
   function handleAuthenticated(newSession: AuthSession) {
-    setSession(newSession)
+    applySession(newSession, 'SIGNED_IN')
     const targetRole = newSession.role ?? 'MERCHANT'
     setRole(targetRole)
     navigate(rolePortalPath(targetRole))
@@ -712,7 +778,11 @@ export default function App() {
               title="Merchant AI Assistant"
               subtitle="Ask questions grounded in your authenticated merchant profile, consented events, invoices, and demo catalogue."
             >
-              <MerchantAssistant token={session.accessToken} />
+              <MerchantAssistant
+                token={session.accessToken}
+                history={assistantHistory}
+                onHistoryChange={setAssistantHistory}
+              />
             </PageHeader>
           )}
 

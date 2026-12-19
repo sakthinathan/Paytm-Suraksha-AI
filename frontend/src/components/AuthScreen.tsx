@@ -107,21 +107,50 @@ export function AuthScreen({ initialMode = 'login', supabaseAvailable, devAuthEn
           </div>
 
           {mode === 'register' && (
-            <div className="role-selector" role="group" aria-label="Account role">
-              <button
-                type="button"
-                className={selectedRole === 'MERCHANT' ? 'role-pill active' : 'role-pill'}
-                onClick={() => setSelectedRole('MERCHANT')}
-              >
-                Merchant Portal
-              </button>
-              <button
-                type="button"
-                className={selectedRole === 'CONSUMER' ? 'role-pill active' : 'role-pill'}
-                onClick={() => setSelectedRole('CONSUMER')}
-              >
-                Consumer Portal (Phase 2)
-              </button>
+            <div className="role-selector" role="radiogroup" aria-label="Account role">
+              <div className={selectedRole === 'MERCHANT' ? 'role-card active primary' : 'role-card primary'}>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={selectedRole === 'MERCHANT'}
+                  className={selectedRole === 'MERCHANT' ? 'role-pill active' : 'role-pill'}
+                  onClick={() => setSelectedRole('MERCHANT')}
+                >
+                  Merchant Portal
+                </button>
+                <div className="role-card-meta">
+                  <span className="role-badge role-badge-primary">Primary hackathon demo experience</span>
+                  <p className="role-desc">For shop owners, kirana stores and small businesses.</p>
+                  <ul className="role-features">
+                    <li>Business profile &amp; data consent controls</li>
+                    <li>Simulated payment events &amp; restocking detection</li>
+                    <li>Invoice upload, AI extraction &amp; review</li>
+                    <li>Illustrative quotes &amp; Merchant AI Assistant</li>
+                  </ul>
+                </div>
+              </div>
+
+              <div className={selectedRole === 'CONSUMER' ? 'role-card active roadmap' : 'role-card roadmap'}>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={selectedRole === 'CONSUMER'}
+                  className={selectedRole === 'CONSUMER' ? 'role-pill active' : 'role-pill'}
+                  onClick={() => setSelectedRole('CONSUMER')}
+                >
+                  Consumer Portal (Phase 2)
+                </button>
+                <div className="role-card-meta">
+                  <span className="role-badge role-badge-roadmap">Future roadmap</span>
+                  <p className="role-desc">For individuals and families exploring protection information.</p>
+                  <ul className="role-features">
+                    <li>Individual profiles &amp; consumer consent</li>
+                    <li>Educational protection information</li>
+                    <li>Consumer-specific history</li>
+                    <li>Consumer AI Assistant</li>
+                  </ul>
+                </div>
+              </div>
             </div>
           )}
 
