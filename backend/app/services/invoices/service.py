@@ -9,9 +9,18 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import AuthenticatedUser
 from app.core.config import get_settings
-from app.models import AuditLog, Invoice, InvoiceExtraction, InvoiceItem, Merchant
-from app.schemas.consent import ConsentType
+from app.models import (
+    AuditLog,
+    Consent,
+    Invoice,
+    InvoiceExtraction,
+    InvoiceExtractionAttempt,
+    InvoiceItem,
+    Merchant,
+)
+from app.schemas.consent import ConsentType, is_multi_provider_consent_version
 from app.schemas.invoices import (
+    ExtractionAttemptRead,
     ExtractionMetadata,
     InvoiceDocumentData,
     InvoiceExtractionView,
@@ -21,9 +30,14 @@ from app.schemas.invoices import (
     ReconciliationDifference,
 )
 from app.schemas.invoices import InvoiceLineItem as InvoiceItemSchema
-from app.services.consent_service import ConsentRequiredError, assert_active_consent
+from app.services.consent_service import ConsentRequiredError, get_active_consent
 from app.services.invoices.extraction_service import extract_invoice
-from app.services.invoices.providers.base import InvoiceExtractionProvider, ProviderError
+from app.services.invoices.providers.base import (
+    ExtractionAttemptRecord,
+    InvoiceExtractionProvider,
+    ProviderError,
+)
+from app.services.invoices.providers.orchestrator import ALL_PROVIDERS_FAILED_MESSAGE
 from app.services.invoices.storage import StorageError, get_invoice_storage
 from app.services.invoices.validation import validate_invoice
 from app.services.merchant_service import lock_merchant_for_user
@@ -49,9 +63,9 @@ MAX_DISPLAY_NAME = 255
 SAFE_NAME = re.compile(r"[^\w .()\-]+", re.UNICODE)
 
 
-def require_invoice_consent(db: Session, merchant: Merchant) -> None:
+def require_invoice_consent(db: Session, merchant: Merchant) -> Consent:
     try:
-        assert_active_consent(db, merchant, ConsentType.INVOICE_PROCESSING)
+        return get_active_consent(db, merchant, ConsentType.INVOICE_PROCESSING)
     except ConsentRequiredError as exc:
         raise InvoiceConsentRequiredError from exc
 
@@ -260,6 +274,45 @@ def extraction_history(db: Session, invoice_id: uuid.UUID) -> list[InvoiceExtrac
     )
 
 
+def extraction_attempts_history(db: Session, invoice_id: uuid.UUID) -> list[InvoiceExtractionAttempt]:
+    return list(
+        db.scalars(
+            select(InvoiceExtractionAttempt)
+            .where(InvoiceExtractionAttempt.invoice_id == invoice_id)
+            .order_by(InvoiceExtractionAttempt.started_at.desc(), InvoiceExtractionAttempt.attempt_number.desc())
+        ).all()
+    )
+
+
+def _persist_attempts(
+    db: Session,
+    invoice_id: uuid.UUID,
+    attempts: tuple[ExtractionAttemptRecord, ...],
+    *,
+    extraction_id: uuid.UUID | None,
+    extraction_version: int | None,
+) -> None:
+    for attempt in attempts:
+        db.add(
+            InvoiceExtractionAttempt(
+                invoice_id=invoice_id,
+                extraction_id=extraction_id,
+                extraction_version=extraction_version,
+                provider=attempt.provider,
+                model=attempt.model,
+                attempt_number=attempt.attempt_number,
+                is_fallback=attempt.is_fallback,
+                started_at=attempt.started_at,
+                completed_at=attempt.completed_at,
+                status=attempt.status,
+                error_category=attempt.error_category,
+                validation_status=attempt.validation_status,
+                response_id=attempt.response_id,
+                consent_text_version=attempt.consent_text_version,
+            )
+        )
+
+
 def _make_extraction_view(extraction: InvoiceExtraction) -> InvoiceExtractionView:
     raw = InvoiceDocumentData.model_validate(extraction.raw_structured_output)
     reviewed = (
@@ -286,6 +339,9 @@ def _make_extraction_view(extraction: InvoiceExtraction) -> InvoiceExtractionVie
         provider=extraction.provider,
         model=extraction.model,
         extraction_status=extraction.extraction_status,
+        primary_provider=extraction.primary_provider or extraction.provider,
+        fallback_used=bool(extraction.fallback_used),
+        schema_validation_status="PASSED" if extraction.extraction_status == "COMPLETED" else "FAILED",
         overall_confidence=extraction.overall_confidence,
         field_confidence=extraction.field_confidence,
         warnings=extraction.provider_warnings + extraction.validation_warnings,
@@ -295,6 +351,8 @@ def _make_extraction_view(extraction: InvoiceExtraction) -> InvoiceExtractionVie
         extraction_id=extraction.id,
         extraction_version=extraction.extraction_version,
         provider=extraction.provider,
+        primary_provider=extraction.primary_provider or extraction.provider,
+        fallback_used=bool(extraction.fallback_used),
         model=extraction.model,
         raw_structured_output=raw,
         reviewed_output=reviewed,
@@ -306,6 +364,7 @@ def _make_extraction_view(extraction: InvoiceExtraction) -> InvoiceExtractionVie
 
 def invoice_read(db: Session, invoice: Invoice, include_extraction: bool = True) -> InvoiceRead:
     history = extraction_history(db, invoice.id) if include_extraction else []
+    attempts = extraction_attempts_history(db, invoice.id) if include_extraction else []
     extraction = history[0] if history else None
     return InvoiceRead(
         invoice_id=invoice.id,
@@ -322,6 +381,26 @@ def invoice_read(db: Session, invoice: Invoice, include_extraction: bool = True)
         updated_at=invoice.updated_at,
         extraction=_make_extraction_view(extraction) if extraction else None,
         extraction_history=[_make_extraction_view(item) for item in history],
+        extraction_attempts=[
+            ExtractionAttemptRead(
+                id=row.id,
+                invoice_id=row.invoice_id,
+                extraction_id=row.extraction_id,
+                extraction_version=row.extraction_version,
+                provider=row.provider,
+                model=row.model,
+                attempt_number=row.attempt_number,
+                is_fallback=bool(row.is_fallback),
+                started_at=row.started_at,
+                completed_at=row.completed_at,
+                status=row.status,
+                error_category=row.error_category,
+                validation_status=row.validation_status,
+                response_id=row.response_id,
+                consent_text_version=row.consent_text_version,
+            )
+            for row in attempts
+        ],
         confirmed_data=(
             InvoiceDocumentData.model_validate(extraction.reviewed_output)
             if invoice.status == InvoiceStatus.CONFIRMED.value
@@ -370,7 +449,9 @@ def process_invoice(
     reprocess: bool = False,
 ) -> Invoice:
     settings = settings or get_settings()
-    require_invoice_consent(db, merchant)
+    active_consent = require_invoice_consent(db, merchant)
+    consent_version = active_consent.consent_text_version
+    allow_fallback_for_consent = is_multi_provider_consent_version(consent_version)
     if processing_key:
         prior_request = db.scalar(
             select(InvoiceExtraction).where(
@@ -401,7 +482,13 @@ def process_invoice(
         content = storage.download(invoice.storage_path)
         if hashlib.sha256(content).hexdigest() != invoice.file_sha256:
             raise ProviderError("Stored invoice integrity check failed")
-        data, metadata, validation = extract_invoice(content, invoice.content_type, provider)
+        data, metadata, validation, attempts = extract_invoice(
+            content,
+            invoice.content_type,
+            provider,
+            allow_fallback_for_consent=allow_fallback_for_consent,
+            consent_text_version=consent_version,
+        )
         locked_merchant = lock_merchant_for_user(db, user.id)
         if locked_merchant is None:
             raise ProviderError("Merchant profile is unavailable")
@@ -417,11 +504,14 @@ def process_invoice(
             )
             or 0
         )
+        next_version = current_version + 1
         extraction = InvoiceExtraction(
             invoice_id=invoice.id,
-            extraction_version=current_version + 1,
+            extraction_version=next_version,
             processing_key=processing_key,
             provider=metadata.provider,
+            primary_provider=metadata.primary_provider or metadata.provider,
+            fallback_used=metadata.fallback_used,
             model=metadata.model,
             raw_structured_output=data.model_dump(mode="json"),
             overall_confidence=metadata.overall_confidence,
@@ -439,6 +529,13 @@ def process_invoice(
         )
         db.add(extraction)
         db.flush()
+        _persist_attempts(
+            db,
+            invoice.id,
+            attempts,
+            extraction_id=extraction.id,
+            extraction_version=next_version,
+        )
         _persist_items(db, invoice, extraction, data)
         invoice.status = InvoiceStatus.REVIEW_REQUIRED.value
         invoice.processed_at = datetime.now(UTC)
@@ -451,8 +548,11 @@ def process_invoice(
             "invoice.processing_succeeded",
             {
                 "provider": metadata.provider,
+                "primary_provider": metadata.primary_provider or metadata.provider,
+                "fallback_used": metadata.fallback_used,
                 "model": metadata.model,
                 "validation_status": validation.status,
+                "consent_text_version": consent_version,
             },
         )
         db.commit()
@@ -468,20 +568,40 @@ def process_invoice(
         db.rollback()
         invoice = get_owned_invoice(db, merchant, invoice.id)
         invoice.status = InvoiceStatus.FAILED.value
+        attempts = getattr(exc, "attempts", ())
+        if attempts:
+            _persist_attempts(
+                db,
+                invoice.id,
+                attempts,
+                extraction_id=None,
+                extraction_version=None,
+            )
+        error_code = getattr(exc, "code", "provider_error")
         _audit(
             db,
             user,
             merchant,
             invoice.id,
             "invoice.processing_failed",
-            {"failure_type": "PROVIDER_OR_STORAGE_ERROR"},
+            {
+                "failure_type": "PROVIDER_OR_STORAGE_ERROR",
+                "error_code": error_code,
+                "consent_text_version": consent_version,
+            },
         )
         db.commit()
-        if isinstance(exc, (ProviderError, StorageError)):
+        if isinstance(exc, ProviderError):
             raise ProviderError(
-                "Invoice processing failed. Please retry or review manually."
+                ALL_PROVIDERS_FAILED_MESSAGE,
+                code=error_code,
             ) from exc
-        raise ProviderError("Invoice processing failed. Please retry or review manually.") from exc
+        if isinstance(exc, StorageError):
+            raise ProviderError(
+                "Invoice processing failed. Please retry or review manually.",
+                code="storage_error",
+            ) from exc
+        raise ProviderError(ALL_PROVIDERS_FAILED_MESSAGE, code=error_code) from exc
 
 
 def review_invoice(

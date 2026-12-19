@@ -12,10 +12,26 @@ class ConsentType(StrEnum):
     INSURANCE_OFFER_NOTIFICATIONS = "insurance_offer_notifications"
 
 
+INVOICE_PROCESSING_MULTI_PROVIDER_CONSENT_VERSION = "v2-multi-ai"
+
+
+def is_multi_provider_consent_version(version: str | None) -> bool:
+    """Return True if the recorded consent version explicitly discloses multi-provider AI."""
+    if not version:
+        return False
+    normalized = version.strip().lower()
+    return normalized == INVOICE_PROCESSING_MULTI_PROVIDER_CONSENT_VERSION or normalized.startswith(
+        "v2"
+    )
+
+
 CONSENT_PURPOSES = {
     ConsentType.PAYMENT_EVENT_PROCESSING: "Process simulated payment event data to support the merchant journey.",
     ConsentType.RESTOCKING_DETECTION: "Detect potential restocking opportunities from authorised simulated events.",
-    ConsentType.INVOICE_PROCESSING: "Process invoices you choose to upload and extract purchase details for your review.",
+    ConsentType.INVOICE_PROCESSING: (
+        "Process invoices you choose to upload using configured external AI extraction providers "
+        "(OpenAI primary, optional Google Gemini fallback) to extract purchase details for your review."
+    ),
     ConsentType.INSURANCE_OFFER_NOTIFICATIONS: "Notify you when a relevant demo insurance offer is available for review.",
 }
 

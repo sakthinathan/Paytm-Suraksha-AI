@@ -52,10 +52,20 @@ services:
         value: real
       - key: INVOICE_EXTRACTION_PROVIDER
         value: openai
+      - key: INVOICE_EXTRACTION_PRIMARY_PROVIDER
+        value: openai
+      - key: INVOICE_EXTRACTION_FALLBACK_PROVIDER
+        value: gemini
+      - key: INVOICE_EXTRACTION_FALLBACK_ENABLED
+        value: "true"
       - key: INVOICE_EXTRACTION_MODEL
         sync: false
       - key: OPENAI_API_KEY
         sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_INVOICE_EXTRACTION_MODEL
+        value: gemini-2.5-flash
       - key: INVOICE_EXTRACTION_RETRIES
         value: "2"
       - key: INVOICE_EXTRACTION_TIMEOUT_SECONDS

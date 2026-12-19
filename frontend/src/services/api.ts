@@ -80,7 +80,14 @@ export const createProfile = (token: string, payload: MerchantCreate) => request
 export const updateProfile = (token: string, payload: MerchantUpdate) => request<Merchant>('/api/v1/merchants/me', token, { method: 'PATCH', body: JSON.stringify(payload) })
 export const getCurrentConsents = (token: string) => request<CurrentConsent[]>('/api/v1/consents/me', token)
 export const getConsentHistory = (token: string) => request<ConsentRecord[]>('/api/v1/consents/history', token)
-export const grantConsent = (token: string, consentType: ConsentType) => request<ConsentRecord>('/api/v1/consents', token, { method: 'POST', body: JSON.stringify({ consent_type: consentType, consent_text_version: 'v1' }) })
+export const grantConsent = (token: string, consentType: ConsentType) =>
+  request<ConsentRecord>('/api/v1/consents', token, {
+    method: 'POST',
+    body: JSON.stringify({
+      consent_type: consentType,
+      consent_text_version: consentType === 'invoice_processing' ? 'v2-multi-ai' : 'v1',
+    }),
+  })
 export const revokeConsent = (token: string, consentId: string) => request<ConsentRecord>(`/api/v1/consents/${consentId}/revoke`, token, { method: 'POST' })
 export const simulateEvent = (token: string, payload: { event_type: EventType; amount: number; currency: 'INR'; category: PaymentCategory; merchant_reference: string; event_time: string }) => request<PaymentEvent>('/api/v1/events/simulate', token, { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify(payload) })
 export const evaluateEvent = (token: string, eventId: string) => request<RiskEvent>(`/api/v1/events/${eventId}/evaluate`, token, { method: 'POST' })

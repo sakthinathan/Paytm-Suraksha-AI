@@ -162,6 +162,24 @@ class AIService:
             reason = "OpenAI provider verified by recent successful request."
         else:
             label = "CONFIGURED_UNVERIFIED"
+        fallback_enabled = bool(
+            self.settings.invoice_extraction_fallback_enabled
+            and self.settings.resolved_fallback_extraction_provider == "gemini"
+            and not self.provider.is_simulated
+        )
+        fallback_available = False
+        fallback_reason: str | None = None
+        fallback_provider_name: str | None = None
+        fallback_model_name: str | None = None
+        if fallback_enabled:
+            from app.services.invoices.providers.gemini_provider import (
+                GeminiInvoiceExtractionProvider,
+            )
+
+            fb = GeminiInvoiceExtractionProvider(self.settings)
+            fallback_available, fallback_reason = fb.check_availability()
+            fallback_provider_name = fb.provider_name
+            fallback_model_name = fb.model
         return AIStatus(
             mode="simulated" if self.provider.is_simulated else "real",
             provider=self.provider.provider_name,
@@ -173,6 +191,11 @@ class AIService:
             last_success_at=_tracker.last_success_at,
             last_error_at=_tracker.last_error_at,
             last_error=_tracker.last_error,
+            fallback_enabled=fallback_enabled,
+            fallback_provider=fallback_provider_name,
+            fallback_model=fallback_model_name,
+            fallback_available=fallback_available,
+            fallback_reason=fallback_reason,
         )
 
     def extract_invoice(self, content: bytes, content_type: str) -> ExtractionResult:

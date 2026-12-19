@@ -45,6 +45,8 @@ def _strict_schema() -> dict[str, Any]:
 
 
 class OpenAIMultimodalProvider:
+    provider_name = "OPENAI_RESPONSES"
+
     def __init__(self, settings: Settings):
         self.api_key = settings.openai_api_key
         self.model = settings.invoice_extraction_model
@@ -450,3 +452,6 @@ class OpenAIMultimodalProvider:
         if isinstance(payload, dict):
             return json.dumps(payload)
         return payload
+
+
+OpenAIInvoiceExtractionProvider = OpenAIMultimodalProvider
