@@ -2,6 +2,7 @@ import base64
 import json
 import logging
 import time
+from decimal import Decimal
 from typing import Any
 
 import httpx
@@ -386,17 +387,17 @@ class OpenAIMultimodalProvider:
             parsed: Any = payload
         else:
             try:
-                parsed = json.loads(payload)
+                parsed = json.loads(payload, parse_float=Decimal)
             except ValueError as exc:
-                logger.warning(
-                    "openai_extraction_failed",
-                    extra=cls._safe_diagnostics(
-                        body,
-                        http_status=http_status,
-                        fallback_model=fallback_model,
-                        failure_category="invalid_json",
-                    ),
+                diag = cls._safe_diagnostics(
+                    body,
+                    http_status=http_status,
+                    fallback_model=fallback_model,
+                    failure_category="invalid_json",
                 )
+                diag["exception_class"] = type(exc).__name__
+                diag["safe_error"] = str(exc)[:160]
+                logger.warning("openai_extraction_failed", extra=diag)
                 raise ProviderError(
                     "provider returned invalid JSON for invoice extraction",
                     code="invalid_json",
@@ -421,19 +422,18 @@ class OpenAIMultimodalProvider:
             return InvoiceDocumentData.model_validate(parsed)
         except ValidationError as exc:
             fields = [
-                ".".join(str(part) for part in err.get("loc", ()))
+                f"{'.'.join(str(part) for part in err.get('loc', ()))}:{err.get('type', 'invalid')}"
                 for err in exc.errors()[:10]
             ]
-            logger.warning(
-                "openai_extraction_failed",
-                extra=cls._safe_diagnostics(
-                    body,
-                    http_status=http_status,
-                    fallback_model=fallback_model,
-                    failure_category="schema_validation_error",
-                    validation_fields=fields,
-                ),
+            diag = cls._safe_diagnostics(
+                body,
+                http_status=http_status,
+                fallback_model=fallback_model,
+                failure_category="schema_validation_error",
+                validation_fields=fields,
             )
+            diag["exception_class"] = type(exc).__name__
+            logger.warning("openai_extraction_failed", extra=diag)
             raise ProviderError(
                 "provider returned invalid structured extraction data",
                 code="schema_validation_error",
