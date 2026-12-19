@@ -28,6 +28,29 @@ from app.core.rate_limit import FixedWindowLimiter
 settings = get_settings()
 
 
+_SAFE_LOG_FIELDS = (
+    "request_id",
+    "method",
+    "path",
+    "status_code",
+    "duration_ms",
+    "error_type",
+    "error_code",
+    "http_status",
+    "response_id",
+    "model",
+    "response_status",
+    "output_item_types",
+    "refusal",
+    "incomplete_reason",
+    "failure_category",
+    "validation_error_fields",
+    "schema_name",
+    "exception_class",
+    "safe_error",
+)
+
+
 class JsonLogFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         return json.dumps(
@@ -38,14 +61,7 @@ class JsonLogFormatter(logging.Formatter):
                 "message": record.getMessage(),
                 **{
                     key: getattr(record, key)
-                    for key in (
-                        "request_id",
-                        "method",
-                        "path",
-                        "status_code",
-                        "duration_ms",
-                        "error_type",
-                    )
+                    for key in _SAFE_LOG_FIELDS
                     if hasattr(record, key)
                 },
             },
