@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { EventHistory, PaymentEventSimulator, RestockingHistory } from './EventTools'
+import { EventHistory, PaymentEventSimulator, RestockingHistory, toLocalDateTimeInputValue } from './EventTools'
 import type { PaymentEvent, RiskEvent } from '../types/merchant'
 import { ApiError, evaluateEvent, getEvents, getRiskEvents, simulateEvent } from '../services/api'
 
@@ -11,6 +11,9 @@ const mocks = vi.mocked({ simulateEvent, evaluateEvent, getEvents, getRiskEvents
 
 describe('payment event demo tools', () => {
   beforeEach(() => vi.clearAllMocks())
+  it('formats datetime-local defaults in the browser local timezone', () => {
+    expect(toLocalDateTimeInputValue(new Date(2026, 11, 19, 9, 7))).toBe('2026-12-19T09:07')
+  })
   it('validates a positive amount before submission', async () => {
     render(<PaymentEventSimulator token="t" onManageConsent={vi.fn()} onCreated={vi.fn()}/>); fireEvent.change(screen.getByLabelText('Amount (INR)'), { target: { value: '0' } }); fireEvent.click(screen.getByRole('button', { name: 'Generate synthetic event' })); expect((await screen.findByRole('alert')).textContent).toContain('greater than ₹0'); expect(simulateEvent).not.toHaveBeenCalled()
   })
