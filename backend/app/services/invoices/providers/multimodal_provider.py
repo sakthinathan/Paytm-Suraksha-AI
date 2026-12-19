@@ -82,7 +82,8 @@ class OpenAIMultimodalProvider:
                                 "Use null for missing or unreadable values; never infer or invent "
                                 "numbers, dates, GSTINs, products or prices. Confidence is a "
                                 "subjective extraction signal, not factual certainty. For GSTIN, "
-                                "preserve the text exactly. Return the requested JSON object."
+                                "return only the exact 15-character GSTIN without labels or spaces, "
+                                "or null if absent. Return the requested JSON object."
                             ),
                         }
                     ],

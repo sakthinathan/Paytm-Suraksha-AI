@@ -22,8 +22,12 @@ def validate_invoice(data: InvoiceDocumentData) -> InvoiceValidation:
         ("supplier_gstin", header.supplier_gstin),
         ("merchant_gstin", header.merchant_gstin),
     ):
-        if value and not GSTIN_PATTERN.fullmatch(value.strip().upper()):
-            errors.append(f"{key.upper()}_FORMAT_INVALID")
+        if value:
+            cleaned = value.strip().upper()
+            if len(cleaned) != 15:
+                errors.append(f"{key.upper()}_LENGTH_INVALID")
+            if not GSTIN_PATTERN.fullmatch(cleaned):
+                errors.append(f"{key.upper()}_FORMAT_INVALID")
     if header.currency and not re.fullmatch(r"[A-Z]{3}", header.currency):
         errors.append("CURRENCY_FORMAT_INVALID")
     if header.invoice_date is None:
