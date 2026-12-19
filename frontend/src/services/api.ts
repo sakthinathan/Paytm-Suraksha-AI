@@ -112,11 +112,15 @@ export function uploadInvoice(token: string, file: File, onProgress: (progress: 
     const form = new FormData(); form.append('file', file)
     const xhr = new XMLHttpRequest()
     xhr.open('POST', `${baseUrl}/api/v1/invoices/upload`)
+    xhr.timeout = 120_000
     xhr.setRequestHeader('Authorization', `Bearer ${token}`)
     xhr.upload.onprogress = event => { if (event.lengthComputable) onProgress(Math.round(event.loaded / event.total * 100)) }
-    xhr.onerror = () => reject(new ApiError('Could not reach the invoice service.', 0))
+    xhr.onerror = () => reject(new ApiError('Could not reach the invoice service. Check your connection and try again.', 0))
+    xhr.ontimeout = () => reject(new ApiError('Invoice upload timed out. Check your connection and try again.', 0, { code: 'upload_timeout' }))
+    xhr.onabort = () => reject(new ApiError('Invoice upload was cancelled.', 0, { code: 'upload_aborted' }))
     xhr.onload = () => {
-      const body = JSON.parse(xhr.responseText || 'null') as { invoice?: Invoice; duplicate?: boolean; detail?: string | Record<string, unknown> } | null
+      let body: { invoice?: Invoice; duplicate?: boolean; detail?: string | Record<string, unknown> } | null = null
+      try { body = JSON.parse(xhr.responseText || 'null') as typeof body } catch { /* handled as a safe HTTP error below */ }
       if (xhr.status < 200 || xhr.status >= 300 || !body?.invoice) {
         const detail = body?.detail
         const payload = typeof detail === 'object' && detail ? detail : {}
