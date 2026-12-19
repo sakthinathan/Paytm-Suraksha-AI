@@ -58,9 +58,12 @@ export function InsuranceInsightsCard({
     )
   }
 
-  if (!insights) return null
+  if (!insights || !insights.purchase_intelligence) return null
 
   const pi = insights.purchase_intelligence
+  const detectedCategories = Array.isArray(pi.detected_categories) ? pi.detected_categories : []
+  const riskCategories = Array.isArray(insights.potential_risk_categories) ? insights.potential_risk_categories : []
+  const recommendations = Array.isArray(insights.recommendations) ? insights.recommendations : []
   return (
     <section className="invoice-card" aria-label="Insurance insights">
       <div className="extraction-heading">
@@ -78,11 +81,11 @@ export function InsuranceInsightsCard({
         </StatusBadge>
       </div>
 
-      {pi.detected_categories.length > 0 && (
+      {detectedCategories.length > 0 && (
         <div className="invoice-source-note">
           <b>Detected purchase categories:</b>{' '}
-          {pi.detected_categories.map(c => c.replace(/_/g, ' ')).join(', ')} ·{' '}
-          <b>Potential risks:</b> {insights.potential_risk_categories.join(', ')}
+          {detectedCategories.map(c => c.replace(/_/g, ' ')).join(', ')} ·{' '}
+          <b>Potential risks:</b> {riskCategories.join(', ')}
           <br />
           <small>
             Historical confirmed purchases do not prove current stock on hand.
@@ -91,13 +94,13 @@ export function InsuranceInsightsCard({
         </div>
       )}
 
-      {insights.recommendations.length === 0 ? (
+      {recommendations.length === 0 ? (
         <p className="muted-state">
           Confirm a supplier invoice to unlock grounded protection category recommendations.
         </p>
       ) : (
         <div className="invoice-line-list">
-          {insights.recommendations.map(rec => (
+          {recommendations.map(rec => (
             <article className="invoice-line-card" key={rec.category}>
               <div className="invoice-line-heading">
                 <b>
