@@ -11,11 +11,22 @@ const QUICK_PROMPTS = [
   'How do my current consent permissions affect AI processing?',
 ]
 
-export function MerchantAssistant({ token }: { token: string }) {
+export type AssistantHistoryItem = { question: string; response: AssistantAnswer }
+
+export function MerchantAssistant({
+  token,
+  history: controlledHistory,
+  onHistoryChange,
+}: {
+  token: string
+  history?: AssistantHistoryItem[]
+  onHistoryChange?: (next: AssistantHistoryItem[]) => void
+}) {
   const [question, setQuestion] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [history, setHistory] = useState<Array<{ question: string; response: AssistantAnswer }>>([])
+  const [localHistory, setLocalHistory] = useState<AssistantHistoryItem[]>([])
+  const history = controlledHistory ?? localHistory
 
   async function submitQuestion(text: string) {
     const trimmed = text.trim()
@@ -24,7 +35,12 @@ export function MerchantAssistant({ token }: { token: string }) {
     setError('')
     try {
       const response = await askMerchantAssistant(token, trimmed)
-      setHistory(prev => [{ question: trimmed, response }, ...prev])
+      const next = [{ question: trimmed, response }, ...history]
+      if (onHistoryChange) {
+        onHistoryChange(next)
+      } else {
+        setLocalHistory(next)
+      }
       setQuestion('')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Unable to reach Merchant AI Assistant.')

@@ -72,13 +72,18 @@ describe('suraksh(AI) portals and landing page', () => {
     expect(screen.getAllByText(/ILLUSTRATIVE DEMO PRODUCT/i).length).toBeGreaterThan(0)
   })
 
-  it('renders registration role selector for MERCHANT and CONSUMER only (no ADMIN)', () => {
+  it('renders registration role selector for MERCHANT and CONSUMER only (no ADMIN) with descriptions', () => {
     window.history.pushState({}, '', '/register')
     render(<App />)
     return waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Merchant Portal' })).toBeTruthy()
-      expect(screen.getByRole('button', { name: 'Consumer Portal (Phase 2)' })).toBeTruthy()
+      expect(screen.getByRole('radio', { name: 'Merchant Portal' })).toBeTruthy()
+      expect(screen.getByText('Primary hackathon demo experience')).toBeTruthy()
+      expect(screen.getByText('For shop owners, kirana stores and small businesses.')).toBeTruthy()
+      expect(screen.getByRole('radio', { name: 'Consumer Portal (Phase 2)' })).toBeTruthy()
+      expect(screen.getByText('Future roadmap')).toBeTruthy()
+      expect(screen.getByText('For individuals and families exploring protection information.')).toBeTruthy()
       expect(screen.queryByRole('button', { name: /Admin/i })).toBeNull()
+      expect(screen.queryByRole('radio', { name: /Admin/i })).toBeNull()
     })
   })
 

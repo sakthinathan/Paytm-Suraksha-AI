@@ -1,9 +1,9 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AuthSession } from '../services/auth'
 import App from './App'
 
-let authListener: ((s: AuthSession | null) => void) | null = null
+let authListener: ((s: AuthSession | null, event?: string) => void) | null = null
 
 const apiMocks = vi.hoisted(() => ({
   getAuthMe: vi.fn(),
@@ -100,11 +100,27 @@ describe('navigation and session stability', () => {
 
     // Simulate Supabase TOKEN_REFRESHED / tab focus emitting a new session object for the same user
     act(() => {
-      authListener?.({
-        accessToken: 'token-v2-refreshed',
-        userId: 'user-stable-1',
-        isLocal: false,
-      })
+      authListener?.(
+        {
+          accessToken: 'token-v2-refreshed',
+          userId: 'user-stable-1',
+          isLocal: false,
+        },
+        'TOKEN_REFRESHED',
+      )
+    })
+
+    // Simulate repeated SIGNED_IN & transient empty non-SIGNED_OUT emission
+    act(() => {
+      authListener?.(
+        {
+          accessToken: 'token-v2-refreshed',
+          userId: 'user-stable-1',
+          isLocal: false,
+        },
+        'SIGNED_IN',
+      )
+      authListener?.(null, 'INITIAL_SESSION')
     })
 
     // Active view remains mounted and no duplicate auth/profile calls fire
@@ -112,5 +128,19 @@ describe('navigation and session stability', () => {
     expect(screen.queryByText(/Loading secure session/i)).toBeNull()
     expect(apiMocks.getAuthMe).toHaveBeenCalledTimes(1)
     expect(apiMocks.getMyProfile).toHaveBeenCalledTimes(1)
+    expect(window.location.pathname).toBe('/merchant/profile')
+
+    // Explicit SIGNED_OUT cleanly returns to authentication screen
+    act(() => {
+      authListener?.(null, 'SIGNED_OUT')
+    })
+    await waitFor(() => expect(screen.getByRole('heading', { name: /Welcome/i })).toBeTruthy())
+  })
+
+  it('restores selected merchant route directly on reload', async () => {
+    window.history.pushState({}, '', '/merchant/invoice-history')
+    render(<App />)
+    await screen.findByRole('heading', { name: /Invoice history/i })
+    expect(window.location.pathname).toBe('/merchant/invoice-history')
   })
 })

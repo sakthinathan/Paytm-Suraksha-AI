@@ -19,9 +19,16 @@ export async function restoreSession(): Promise<AuthSession | null> {
   return fromSupabaseSession(data.session)
 }
 
-export function watchSession(callback: (session: AuthSession | null) => void) {
+export function watchSession(callback: (session: AuthSession | null, event?: string) => void) {
   if (!supabase) return () => undefined
-  const { data } = supabase.auth.onAuthStateChange((_event, session) => callback(fromSupabaseSession(session)))
+  let lastKey = ''
+  const { data } = supabase.auth.onAuthStateChange((event, session) => {
+    const mapped = fromSupabaseSession(session)
+    const key = `${event}:${mapped?.userId ?? ''}:${mapped?.accessToken ?? ''}`
+    if (key === lastKey) return
+    lastKey = key
+    callback(mapped, event)
+  })
   return () => data.subscription.unsubscribe()
 }
 
