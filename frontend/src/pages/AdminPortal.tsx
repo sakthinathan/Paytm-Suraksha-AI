@@ -39,6 +39,8 @@ import type {
   AdminSettings,
 } from '../types/merchant'
 import { navigate } from '../utils/router'
+import { AccountMenu } from '../components/AccountMenu'
+import { AccountSettingsView, HelpSupportView } from '../components/AccountSupportPages'
 import {
   AppHeader,
   DemoDisclaimerBanner,
@@ -61,6 +63,8 @@ type AdminView =
   | 'quotes'
   | 'audit'
   | 'settings'
+  | 'profile'
+  | 'help'
 
 export function AdminPortal({
   session,
@@ -176,7 +180,13 @@ export function AdminPortal({
 
       <main className="main-area">
         <AppHeader
-          title={navItems.find(n => n.id === view)?.label ?? 'Admin Operations'}
+          title={
+            view === 'profile'
+              ? 'Admin Profile'
+              : view === 'help'
+                ? 'Help & Support'
+                : navItems.find(n => n.id === view)?.label ?? 'Admin Operations'
+          }
           mobileMenuOpen={mobileMenuOpen}
           onOpenMenu={() => setMobileMenuOpen(true)}
           isLocal={session.isLocal}
@@ -188,6 +198,17 @@ export function AdminPortal({
               <b>Admin RBAC Enforced</b>
               <p>Sensitive invoice contents and API secrets are never exposed in operational views.</p>
             </div>
+          }
+          accountMenu={
+            <AccountMenu
+              initials="A"
+              displayName="Admin Operator"
+              role="Admin"
+              onViewProfile={() => setView('profile')}
+              onSettings={() => setView('settings')}
+              onHelp={() => setView('help')}
+              onSignOut={onLogout}
+            />
           }
         />
 
@@ -442,6 +463,30 @@ export function AdminPortal({
                   <div><dt>Secrets Exposed</dt><dd>False</dd></div>
                 </dl>
               </section>
+            </PageHeader>
+          ) : null}
+
+          {!loading && view === 'profile' ? (
+            <PageHeader
+              eyebrow="ADMIN PROFILE"
+              title="Admin Account"
+              subtitle="RBAC-protected internal operator summary. No secrets or sensitive PII are exposed."
+            >
+              <AccountSettingsView
+                displayName="Admin Operator"
+                role="Admin"
+                isLocal={session.isLocal}
+              />
+            </PageHeader>
+          ) : null}
+
+          {!loading && view === 'help' ? (
+            <PageHeader
+              eyebrow="HELP & SUPPORT"
+              title="Help & Support"
+              subtitle="Operational guidance for the suraksh(AI) Admin Portal."
+            >
+              <HelpSupportView role="Admin" />
             </PageHeader>
           ) : null}
         </section>

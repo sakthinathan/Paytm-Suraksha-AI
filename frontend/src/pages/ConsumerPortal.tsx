@@ -20,6 +20,8 @@ import type {
   ConsumerProfile,
 } from '../types/merchant'
 import { navigate } from '../utils/router'
+import { AccountMenu } from '../components/AccountMenu'
+import { AccountSettingsView, HelpSupportView } from '../components/AccountSupportPages'
 import {
   ActionCard,
   AppHeader,
@@ -34,7 +36,7 @@ import {
   SummaryCard,
 } from '../components/ui'
 
-type ConsumerView = 'overview' | 'profile' | 'consents' | 'assistant' | 'education' | 'discovery' | 'history'
+type ConsumerView = 'overview' | 'profile' | 'consents' | 'assistant' | 'education' | 'discovery' | 'history' | 'settings' | 'help'
 
 const CONSENT_OPTIONS: Array<{ type: ConsumerConsent['consent_type']; title: string; desc: string }> = [
   {
@@ -222,7 +224,13 @@ export function ConsumerPortal({
 
       <main className="main-area">
         <AppHeader
-          title={navItems.find(n => n.id === view)?.label ?? 'Consumer Portal'}
+          title={
+            view === 'settings'
+              ? 'Settings'
+              : view === 'help'
+                ? 'Help & Support'
+                : navItems.find(n => n.id === view)?.label ?? 'Consumer Portal'
+          }
           mobileMenuOpen={mobileMenuOpen}
           onOpenMenu={() => setMobileMenuOpen(true)}
           isLocal={session.isLocal}
@@ -234,6 +242,22 @@ export function ConsumerPortal({
               <b>Phase 2 Consumer Architecture</b>
               <p>Consumer personal, health, and life products are scoped for Phase 2 and not currently offered.</p>
             </div>
+          }
+          accountMenu={
+            <AccountMenu
+              initials={(profile?.full_name ?? 'C')
+                .split(' ')
+                .filter(Boolean)
+                .slice(0, 2)
+                .map(part => part[0]?.toUpperCase() ?? '')
+                .join('') || 'C'}
+              displayName={profile?.full_name ?? 'Consumer Account'}
+              role="Consumer"
+              onViewProfile={() => setView('profile')}
+              onSettings={() => setView('settings')}
+              onHelp={() => setView('help')}
+              onSignOut={onLogout}
+            />
           }
         />
 
@@ -466,6 +490,34 @@ export function ConsumerPortal({
                   </article>
                 ))}
               </div>
+            </PageHeader>
+          ) : null}
+
+          {!loading && view === 'settings' ? (
+            <PageHeader
+              eyebrow="ACCOUNT SETTINGS"
+              title="Settings"
+              subtitle="Consumer account details, session security, and consent preferences."
+            >
+              <AccountSettingsView
+                displayName={profile?.full_name ?? 'Consumer Account'}
+                role="Consumer"
+                email={profile?.email}
+                city={profile?.city}
+                isLocal={session.isLocal}
+                onViewProfile={() => setView('profile')}
+                onManageConsent={() => setView('consents')}
+              />
+            </PageHeader>
+          ) : null}
+
+          {!loading && view === 'help' ? (
+            <PageHeader
+              eyebrow="HELP & SUPPORT"
+              title="Help & Support"
+              subtitle="Guidance for the suraksh(AI) Phase 2 Consumer Portal educational experience."
+            >
+              <HelpSupportView role="Consumer" />
             </PageHeader>
           ) : null}
         </section>

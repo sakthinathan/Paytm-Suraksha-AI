@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Bot, Clock3, CreditCard, FileText, LogOut, ShieldCheck, Store, UserRound } from 'lucide-react'
+import { AccountMenu } from '../components/AccountMenu'
+import { AccountSettingsView, HelpSupportView } from '../components/AccountSupportPages'
 import { AIStatusCard } from '../components/AIStatusCard'
 import { AuthScreen } from '../components/AuthScreen'
 import { ConsentHistory } from '../components/ConsentHistory'
@@ -59,6 +61,8 @@ type View =
   | 'invoice-detail'
   | 'insurance'
   | 'assistant'
+  | 'settings'
+  | 'help'
 
 function rolePortalPath(role: PortalRole): string {
   if (role === 'CONSUMER') return '/consumer'
@@ -78,6 +82,8 @@ const VIEW_PATHS: Partial<Record<View, string>> = {
   'invoice-history': '/merchant/invoice-history',
   insurance: '/merchant/insurance',
   assistant: '/merchant/assistant',
+  settings: '/merchant/settings',
+  help: '/merchant/help',
 }
 
 function viewFromPathname(pathname: string): View {
@@ -503,6 +509,23 @@ export default function App() {
               </button>
             </div>
           }
+          accountMenu={
+            <AccountMenu
+              initials={(merchant?.owner_name ?? 'M')
+                .split(' ')
+                .filter(Boolean)
+                .slice(0, 2)
+                .map(part => part[0]?.toUpperCase() ?? '')
+                .join('') || 'M'}
+              displayName={merchant?.owner_name ?? 'Merchant Account'}
+              businessName={merchant?.business_name}
+              role="Merchant"
+              onViewProfile={() => setView('profile')}
+              onSettings={() => setView('settings')}
+              onHelp={() => setView('help')}
+              onSignOut={() => void handleLogout()}
+            />
+          }
         />
 
         <section className="dashboard-content account-content">
@@ -786,6 +809,35 @@ export default function App() {
             </PageHeader>
           )}
 
+          {view === 'settings' && (
+            <PageHeader
+              eyebrow="ACCOUNT SETTINGS"
+              title="Settings"
+              subtitle="Account details, session security, and links to consent preferences."
+            >
+              <AccountSettingsView
+                displayName={merchant?.owner_name ?? 'Merchant Account'}
+                businessName={merchant?.business_name}
+                role="Merchant"
+                email={merchant?.email}
+                city={merchant?.city}
+                isLocal={session.isLocal}
+                onViewProfile={() => setView('profile')}
+                onManageConsent={() => setView('consent')}
+              />
+            </PageHeader>
+          )}
+
+          {view === 'help' && (
+            <PageHeader
+              eyebrow="HELP & SUPPORT"
+              title="Help & Support"
+              subtitle="Guidance for the suraksh(AI) independent hackathon prototype by Team DATA NOVA."
+            >
+              <HelpSupportView role="Merchant" />
+            </PageHeader>
+          )}
+
           <footer className="page-footer">
             <span>© 2026 Data Nova · Paytm Suraksha AI Hackathon Prototype</span>
             <span>{session.isLocal ? 'Local-only development identity' : 'Authenticated with Supabase Auth'}</span>
@@ -835,5 +887,7 @@ function viewTitle(view: View) {
     'invoice-detail': 'Invoice review',
     insurance: 'Insurance discovery',
     assistant: 'Merchant AI Assistant',
+    settings: 'Settings',
+    help: 'Help & Support',
   }[view]
 }
