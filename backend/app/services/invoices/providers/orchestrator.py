@@ -159,6 +159,18 @@ class InvoiceExtractionOrchestrator:
                         "duration_ms": duration_ms,
                     },
                 )
+                if (
+                    self.fallback_enabled
+                    and self.fallback_provider is not None
+                    and not self.allow_fallback_for_consent
+                    and error_code in ELIGIBLE_FALLBACK_ERROR_CODES
+                ):
+                    raise ProviderError(
+                        "Updated multi-provider AI consent (v2-multi-ai) is required before using Google Gemini fallback.",
+                        code="MULTI_PROVIDER_CONSENT_REQUIRED",
+                        response_id=getattr(primary_exc, "response_id", None),
+                        attempts=tuple(attempts),
+                    ) from primary_exc
                 raise ProviderError(
                     str(primary_exc),
                     code=error_code,

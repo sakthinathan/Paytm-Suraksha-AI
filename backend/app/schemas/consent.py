@@ -55,8 +55,26 @@ class ConsentRead(BaseModel):
     created_at: datetime
 
 
+CONSENT_PROVIDER_SCOPE: dict[ConsentType, list[str]] = {
+    ConsentType.INVOICE_PROCESSING: ["OpenAI", "Google Gemini"],
+}
+
+LATEST_CONSENT_VERSIONS: dict[ConsentType, str] = {
+    ConsentType.PAYMENT_EVENT_PROCESSING: "v1",
+    ConsentType.RESTOCKING_DETECTION: "v1",
+    ConsentType.INVOICE_PROCESSING: INVOICE_PROCESSING_MULTI_PROVIDER_CONSENT_VERSION,
+    ConsentType.INSURANCE_OFFER_NOTIFICATIONS: "v1",
+}
+
+
 class ConsentCurrent(BaseModel):
     consent_type: ConsentType
     purpose: str
     status: str
     current_record: ConsentRead | None
+    current_version: str | None = None
+    latest_version: str = "v1"
+    latest_disclosure: str | None = None
+    upgrade_required: bool = False
+    multi_provider_authorized: bool = False
+    provider_scope: list[str] = Field(default_factory=list)

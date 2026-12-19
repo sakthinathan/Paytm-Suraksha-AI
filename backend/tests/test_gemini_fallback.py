@@ -568,8 +568,105 @@ def test_api_v1_consent_blocks_gemini_fallback(client, monkeypatch: pytest.Monke
 
     proc = tc.post(f"/api/v1/invoices/{invoice_id}/process", headers=headers)
     assert proc.status_code == 502
+    assert proc.json()["detail"]["code"] == "MULTI_PROVIDER_CONSENT_REQUIRED"
     assert primary.calls == 1
     assert fallback.calls == 0
+
+
+def test_consent_upgrade_v1_to_v2_preserves_history_and_enables_gemini(
+    client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.models import AuditLog
+
+    tc, TestingSession, _ = client
+    uid = uuid.uuid4()
+    headers = _auth(uid)
+    _setup_merchant(tc, uid, consent_version="v1")
+
+    me_v1 = tc.get("/api/v1/consents/me", headers=headers)
+    assert me_v1.status_code == 200
+    inv_v1 = next(item for item in me_v1.json() if item["consent_type"] == "invoice_processing")
+    assert inv_v1["current_version"] == "v1"
+    assert inv_v1["upgrade_required"] is True
+    assert inv_v1["multi_provider_authorized"] is False
+    assert inv_v1["provider_scope"] == ["OpenAI"]
+
+    # Explicit upgrade from v1 to v2-multi-ai
+    upgraded = tc.post(
+        "/api/v1/consents",
+        headers=headers,
+        json={"consent_type": "invoice_processing", "consent_text_version": "v2-multi-ai"},
+    )
+    assert upgraded.status_code == 201, upgraded.text
+    v2_id = upgraded.json()["id"]
+    assert upgraded.json()["consent_text_version"] == "v2-multi-ai"
+
+    # Duplicate grant of same active version returns 409
+    dup = tc.post(
+        "/api/v1/consents",
+        headers=headers,
+        json={"consent_type": "invoice_processing", "consent_text_version": "v2-multi-ai"},
+    )
+    assert dup.status_code == 409
+
+    me_v2 = tc.get("/api/v1/consents/me", headers=headers)
+    inv_v2 = next(item for item in me_v2.json() if item["consent_type"] == "invoice_processing")
+    assert inv_v2["current_version"] == "v2-multi-ai"
+    assert inv_v2["upgrade_required"] is False
+    assert inv_v2["multi_provider_authorized"] is True
+    assert inv_v2["provider_scope"] == ["OpenAI", "Google Gemini"]
+
+    # History preserves BOTH the original v1 record and the new v2-multi-ai record
+    hist = tc.get("/api/v1/consents/history", headers=headers).json()
+    versions = [(r["consent_text_version"], r["status"]) for r in hist]
+    assert ("v2-multi-ai", "granted") in versions
+    assert ("v1", "revoked") in versions
+
+    # Audit log records superseded + granted events
+    with TestingSession() as db:
+        actions = [row.action for row in db.scalars(select(AuditLog)).all()]
+        assert "consent.superseded" in actions
+        assert actions.count("consent.granted") == 2
+
+    # Gemini fallback is now allowed
+    primary = _StubProvider(
+        "OPENAI_RESPONSES",
+        "gpt-4o-mini",
+        error=ProviderError("timeout", code="provider_timeout"),
+    )
+    fallback = _StubProvider("GEMINI", "gemini-2.5-flash", result=_gemini_ok())
+
+    def _fake_get_provider(
+        settings=None, *, allow_fallback_for_consent=True, consent_text_version=None
+    ):
+        del settings
+        return InvoiceExtractionOrchestrator(
+            primary,
+            fallback,
+            fallback_enabled=True,
+            allow_fallback_for_consent=allow_fallback_for_consent,
+            consent_text_version=consent_text_version,
+        )
+
+    monkeypatch.setattr(extraction_service, "get_extraction_provider", _fake_get_provider)
+    up = tc.post(
+        "/api/v1/invoices/upload",
+        headers=headers,
+        files={"file": ("upgrade-demo.pdf", _pdf_bytes(), "application/pdf")},
+    )
+    assert up.status_code == 201
+    invoice_id = up.json()["invoice"]["invoice_id"]
+    proc = tc.post(f"/api/v1/invoices/{invoice_id}/process", headers=headers)
+    assert proc.status_code == 200
+    assert proc.json()["extraction"]["provider"] == "GEMINI"
+    assert fallback.calls == 1
+
+    # Revoking v2-multi-ai blocks further processing
+    rev = tc.post(f"/api/v1/consents/{v2_id}/revoke", headers=headers)
+    assert rev.status_code == 200
+    blocked = tc.post(f"/api/v1/invoices/{invoice_id}/process", headers=headers)
+    assert blocked.status_code == 403
+    assert fallback.calls == 1
 
 
 def test_api_invalid_pdf_missing_consent_revoked_consent_and_isolation(

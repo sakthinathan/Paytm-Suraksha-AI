@@ -34,4 +34,38 @@ describe('ConsentPreferences', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Revoke consent' })[0])
     await waitFor(() => expect(onRevoke).toHaveBeenCalledWith('grant-1'))
   })
+
+  it('shows upgrade notice for v1 invoice consent and allows explicit v2-multi-ai grant', async () => {
+    const onGrant = vi.fn().mockResolvedValue(undefined)
+    const v1Consents: CurrentConsent[] = [
+      {
+        consent_type: 'invoice_processing',
+        purpose: 'Process invoices you upload for review.',
+        status: 'granted',
+        current_version: 'v1',
+        latest_version: 'v2-multi-ai',
+        latest_disclosure: 'OpenAI primary, optional Google Gemini fallback.',
+        upgrade_required: true,
+        multi_provider_authorized: false,
+        provider_scope: ['OpenAI'],
+        current_record: {
+          id: 'grant-v1',
+          merchant_id: 'merchant-1',
+          consent_type: 'invoice_processing',
+          purpose: 'Process invoices you upload for review.',
+          status: 'granted',
+          consent_text_version: 'v1',
+          granted_at: '2026-12-18T10:00:00Z',
+          revoked_at: null,
+          created_at: '2026-12-18T10:00:00Z',
+        },
+      },
+    ]
+    render(<ConsentPreferences consents={v1Consents} onGrant={onGrant} onRevoke={vi.fn()}/>)
+    expect(screen.getByText('Granted (v1 only)')).toBeTruthy()
+    expect(screen.getByText(/Updated AI processing consent required \(v2-multi-ai\)/)).toBeTruthy()
+    expect(screen.getByText(/not authorized/i)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Grant updated consent \(v2-multi-ai\)/i }))
+    await waitFor(() => expect(onGrant).toHaveBeenCalledWith('invoice_processing'))
+  })
 })
