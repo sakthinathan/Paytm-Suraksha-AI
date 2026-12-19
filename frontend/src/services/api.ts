@@ -119,8 +119,9 @@ export function uploadInvoice(token: string, file: File, onProgress: (progress: 
     xhr.ontimeout = () => reject(new ApiError('Invoice upload timed out. Check your connection and try again.', 0, { code: 'upload_timeout' }))
     xhr.onabort = () => reject(new ApiError('Invoice upload was cancelled.', 0, { code: 'upload_aborted' }))
     xhr.onload = () => {
-      let body: { invoice?: Invoice; duplicate?: boolean; detail?: string | Record<string, unknown> } | null = null
-      try { body = JSON.parse(xhr.responseText || 'null') as typeof body } catch { /* handled as a safe HTTP error below */ }
+      type InvoiceUploadResponse = { invoice?: Invoice; duplicate?: boolean; detail?: string | Record<string, unknown> }
+      let body: InvoiceUploadResponse | null = null
+      try { body = JSON.parse(xhr.responseText || 'null') as InvoiceUploadResponse } catch { /* handled as a safe HTTP error below */ }
       if (xhr.status < 200 || xhr.status >= 300 || !body?.invoice) {
         const detail = body?.detail
         const payload = typeof detail === 'object' && detail ? detail : {}
