@@ -6,10 +6,20 @@ import { BrandLockup } from './BrandLockup'
 import { DemoDisclaimerBanner, ErrorState, LoadingState, StatusBadge } from './ui'
 
 const QUICK_PROMPTS = [
-  'Summarize my recent invoices and confirmation status.',
-  'Explain my restocking signals and what context is missing.',
+  'What types of insurance might suit my shop?',
+  'Why are you recommending stock protection?',
   'What does Merchant Stock Protection cover and exclude?',
-  'How do my current consent permissions affect AI processing?',
+  'How is my illustrative premium calculated?',
+  'What is the difference between stock protection and business interruption?',
+]
+
+const LANGUAGES = [
+  { code: 'en', label: 'English' },
+  { code: 'ta', label: 'தமிழ் (Tamil)' },
+  { code: 'hi', label: 'हिन्दी (Hindi)' },
+  { code: 'kn', label: 'ಕನ್ನಡ (Kannada)' },
+  { code: 'ml', label: 'മലയാളം (Malayalam)' },
+  { code: 'te', label: 'తెలుగు (Telugu)' },
 ]
 
 export type AssistantHistoryItem = { question: string; response: AssistantAnswer }
@@ -24,6 +34,7 @@ export function MerchantAssistant({
   onHistoryChange?: (next: AssistantHistoryItem[]) => void
 }) {
   const [question, setQuestion] = useState('')
+  const [language, setLanguage] = useState('en')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [localHistory, setLocalHistory] = useState<AssistantHistoryItem[]>([])
@@ -35,7 +46,7 @@ export function MerchantAssistant({
     setBusy(true)
     setError('')
     try {
-      const response = await askMerchantAssistant(token, trimmed)
+      const response = await askMerchantAssistant(token, trimmed, language)
       const next = [{ question: trimmed, response }, ...history]
       if (onHistoryChange) {
         onHistoryChange(next)
@@ -88,6 +99,21 @@ export function MerchantAssistant({
         </div>
 
         <form className="assistant-form" onSubmit={handleSubmit}>
+          <label className="sr-only" htmlFor="assistant-language-select">
+            Response language
+          </label>
+          <select
+            id="assistant-language-select"
+            aria-label="Response language"
+            value={language}
+            onChange={e => setLanguage(e.target.value)}
+          >
+            {LANGUAGES.map(lang => (
+              <option key={lang.code} value={lang.code}>
+                {lang.label}
+              </option>
+            ))}
+          </select>
           <label className="sr-only" htmlFor="merchant-assistant-input">
             Ask a question
           </label>
@@ -128,6 +154,19 @@ export function MerchantAssistant({
             </StatusBadge>
           </div>
           <p className="assistant-answer-text">{item.response.answer}</p>
+
+          {item.response.abstained && (
+            <div className="invoice-warning" role="status">
+              No authorized catalogue or guide document matched this query directly — abstaining from policy-wording claims.
+            </div>
+          )}
+
+          {item.response.citations && item.response.citations.length > 0 && (
+            <div className="invoice-source-note">
+              <b>Document citations (RAG):</b>{' '}
+              {item.response.citations.map(c => `${c.title} · ${c.section} (${c.version})`).join(' | ')}
+            </div>
+          )}
 
           <div className="assistant-meta-grid">
             <div>

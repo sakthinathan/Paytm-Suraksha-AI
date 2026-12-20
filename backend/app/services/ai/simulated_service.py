@@ -31,7 +31,7 @@ class SimulatedDemoAIProvider:
         schema_name: str,
         schema: dict[str, Any],
     ) -> StructuredAIResponse:
-        del system_prompt, user_prompt, schema
+        del system_prompt, schema
         if schema_name == "restocking_ai_analysis":
             data: dict[str, Any] = {
                 "pattern_summary": (
@@ -68,11 +68,23 @@ class SimulatedDemoAIProvider:
                 ),
             }
         if schema_name == "merchant_assistant_response":
+            lang_prefix = {
+                "ta": "[தமிழ் · SIMULATED] ",
+                "hi": "[हिन्दी · SIMULATED] ",
+                "kn": "[ಕನ್ನಡ · SIMULATED] ",
+                "ml": "[മലയാളം · SIMULATED] ",
+                "te": "[తెలుగు · SIMULATED] ",
+            }
+            prefix = "SIMULATED: "
+            for code, tag in lang_prefix.items():
+                if f"({code})" in user_prompt:
+                    prefix = tag
+                    break
             data = {
                 "answer": (
-                    "SIMULATED: Based on your consented demo merchant context, your restocking signals, "
-                    "confirmed invoices, and indicative quotes are governed by deterministic rules and "
-                    "human confirmation."
+                    f"{prefix}Based on your consented demo merchant context and retrieved prototype "
+                    "catalogue documentation, your restocking signals, confirmed invoices, and indicative "
+                    "quotes are governed by deterministic rules and human confirmation."
                 ),
                 "grounded_facts": [
                     "SIMULATED: Uses only your authenticated merchant profile, consented events, and approved demo catalogue."

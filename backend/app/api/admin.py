@@ -13,6 +13,7 @@ from app.models import (
     InsuranceProduct,
     InsuranceProductVersion,
     Invoice,
+    InvoiceExtractionAttempt,
     Merchant,
     PlatformAuditLog,
     QuotePreview,
@@ -137,9 +138,39 @@ def admin_consumers(
 @router.get("/ai-monitoring")
 def admin_ai_monitoring(
     user: AuthenticatedUser = Depends(require_role("ADMIN")),
+    db: Session = Depends(get_db),
 ) -> dict[str, object]:
     del user
     ai_status = AIService(get_settings()).get_status()
+    total_attempts = db.scalar(select(func.count(InvoiceExtractionAttempt.id))) or 0
+    fallback_attempts = (
+        db.scalar(
+            select(func.count(InvoiceExtractionAttempt.id)).where(
+                InvoiceExtractionAttempt.is_fallback.is_(True)
+            )
+        )
+        or 0
+    )
+    fallback_successes = (
+        db.scalar(
+            select(func.count(InvoiceExtractionAttempt.id)).where(
+                InvoiceExtractionAttempt.is_fallback.is_(True),
+                InvoiceExtractionAttempt.status == "SUCCESS",
+            )
+        )
+        or 0
+    )
+    failed_categories_rows = db.execute(
+        select(
+            InvoiceExtractionAttempt.error_category,
+            func.count(InvoiceExtractionAttempt.id),
+        )
+        .where(
+            InvoiceExtractionAttempt.status == "FAILED",
+            InvoiceExtractionAttempt.error_category.is_not(None),
+        )
+        .group_by(InvoiceExtractionAttempt.error_category)
+    ).all()
     return {
         "provider": ai_status.provider,
         "model": ai_status.model,
@@ -150,6 +181,16 @@ def admin_ai_monitoring(
         "last_success_at": ai_status.last_success_at.isoformat() if ai_status.last_success_at else None,
         "last_error_at": ai_status.last_error_at.isoformat() if ai_status.last_error_at else None,
         "last_error": ai_status.last_error,
+        "fallback_enabled": ai_status.fallback_enabled,
+        "fallback_provider": ai_status.fallback_provider,
+        "fallback_model": ai_status.fallback_model,
+        "fallback_available": ai_status.fallback_available,
+        "extraction_telemetry": {
+            "total_attempts": total_attempts,
+            "fallback_attempts": fallback_attempts,
+            "fallback_successes": fallback_successes,
+            "failure_categories": {str(cat): count for cat, count in failed_categories_rows},
+        },
         "telemetry": get_ai_metrics(),
     }
 
@@ -332,3 +373,29 @@ def admin_generate_ai_summary(
         "provider": meta.provider,
         "model": meta.model,
     }
+
+
+@router.get("/ai-evaluation")
+def admin_ai_evaluation(
+    user: AuthenticatedUser = Depends(require_role("ADMIN")),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    from app.services.ai_evaluation import run_synthetic_evaluation
+
+    report = run_synthetic_evaluation()
+    db.add(
+        PlatformAuditLog(
+            actor_auth_user_id=user.id,
+            actor_role="ADMIN",
+            action="admin.ai_evaluation_viewed",
+            entity_type="ai_evaluation",
+            entity_id=None,
+            details={
+                "dataset": report["evaluation_dataset"],
+                "passed_cases": report["passed_cases"],
+                "total_cases": report["total_cases"],
+            },
+        )
+    )
+    db.commit()
+    return report

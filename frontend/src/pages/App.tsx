@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Bot, Clock3, CreditCard, FileText, LogOut, ShieldCheck, Store, UserRound } from 'lucide-react'
+import { Bot, Clock3, CreditCard, FileText, LogOut, ShieldCheck, Sparkles, Store, UserRound } from 'lucide-react'
 import { AccountMenu } from '../components/AccountMenu'
 import { AccountSettingsView, HelpSupportView } from '../components/AccountSupportPages'
 import { AIStatusCard } from '../components/AIStatusCard'
 import { InsuranceInsightsCard } from '../components/InsuranceInsightsCard'
+import { IntelligenceHub } from '../components/IntelligenceHub'
 import { AuthScreen } from '../components/AuthScreen'
 import { ConsentHistory } from '../components/ConsentHistory'
 import { ConsentPreferences } from '../components/ConsentPreferences'
@@ -60,6 +61,7 @@ type View =
   | 'invoice-upload'
   | 'invoice-history'
   | 'invoice-detail'
+  | 'intelligence'
   | 'insurance'
   | 'assistant'
   | 'settings'
@@ -474,6 +476,7 @@ export default function App() {
         <NavButton active={view === 'invoice-history' || view === 'invoice-detail'} icon={<Clock3 size={18} />} label="Invoice history" onClick={() => setView('invoice-history')} />
 
         <div className="sidebar-label event-nav-label">DEMO INSURANCE</div>
+        <NavButton active={view === 'intelligence'} icon={<Sparkles size={18} />} label="Protection intelligence" onClick={() => setView('intelligence')} />
         <NavButton active={view === 'insurance'} icon={<ShieldCheck size={18} />} label="Product catalogue & quotes" onClick={() => setView('insurance')} />
         <NavButton active={view === 'assistant'} icon={<Bot size={18} />} label="Merchant AI Assistant" onClick={() => setView('assistant')} />
 
@@ -791,6 +794,16 @@ export default function App() {
             </PageHeader>
           )}
 
+          {view === 'intelligence' && (
+            <PageHeader
+              eyebrow="SURAKSHA INTELLIGENCE ENGINE"
+              title="Protection intelligence & What-If simulator"
+              subtitle="Explainable risk graph, potential exposures, and deterministic scenario outcomes."
+            >
+              <IntelligenceHub token={session.accessToken} onOpenQuotes={() => setView('insurance')} />
+            </PageHeader>
+          )}
+
           {view === 'insurance' && (
             <PageHeader
               eyebrow="ILLUSTRATIVE DEMO ONLY"
@@ -891,6 +904,7 @@ function viewTitle(view: View) {
     'invoice-upload': 'Upload invoice',
     'invoice-history': 'Invoice history',
     'invoice-detail': 'Invoice review',
+    intelligence: 'Protection intelligence',
     insurance: 'Insurance discovery',
     assistant: 'Merchant AI Assistant',
     settings: 'Settings',

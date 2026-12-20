@@ -67,7 +67,7 @@ describe('suraksh(AI) portals and landing page', () => {
 
   it('renders public landing page at / with required branding and disclaimers', () => {
     render(<LandingPage />)
-    expect(screen.getByRole('heading', { name: 'Intelligent protection for every merchant.' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Protection that understands your business.' })).toBeTruthy()
     expect(screen.getAllByText(/BUILD FOR INDIA · TEAM DATA NOVA/i).length).toBeGreaterThan(0)
     expect(screen.getAllByText(/HACKATHON PROTOTYPE · DATA NOVA/i).length).toBeGreaterThan(0)
     expect(screen.getAllByText(/ILLUSTRATIVE DEMO PRODUCT/i).length).toBeGreaterThan(0)
@@ -102,7 +102,7 @@ describe('suraksh(AI) portals and landing page', () => {
     })
 
     render(<MerchantAssistant token="dev:test" />)
-    fireEvent.click(screen.getByRole('button', { name: /Summarize my recent invoices/i }))
+    fireEvent.click(screen.getByRole('button', { name: /What types of insurance might suit my shop\?/i }))
     await screen.findByText('Your stock quote is indicative only.')
     expect(screen.getByText('Merchant business type: retail')).toBeTruthy()
   })

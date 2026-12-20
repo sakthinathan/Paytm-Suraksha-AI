@@ -42,9 +42,37 @@ const FAQS = [
   },
 ]
 
+const WALKTHROUGH_STEPS = [
+  {
+    id: 'purchases',
+    label: '1. Confirmed Purchases (Simulated)',
+    summary: 'Demo Kirana Mart confirmed invoice DEMO-INV-2026-001 (Packaged rice, Sunflower oil, Wheat flour). Subtotal ₹20,540 + CGST/SGST ₹1,027 = ₹21,567.',
+    tag: 'SIMULATED DEMO DATA',
+  },
+  {
+    id: 'risks',
+    label: '2. Potential Risk Signals',
+    summary: 'Suraksha Intelligence Engine flags potential exposures: Fire & electrical damage, Flooding & water damage, Theft & burglary, Stock damage. Not an actuarial score.',
+    tag: 'POTENTIAL EXPOSURE',
+  },
+  {
+    id: 'recommendation',
+    label: '3. Recommendation Rationale',
+    summary: 'Matches Merchant Stock Protection in the demo catalogue; explicitly lists missing info (current physical stock valuation, premises security, existing coverage).',
+    tag: 'EXPLAINABLE AI',
+  },
+  {
+    id: 'quote',
+    label: '4. Illustrative Quote Preview',
+    summary: 'Deterministic Decimal engine calculates an indicative non-binding premium and deductible from catalogue rules. Simulated policy lifecycle only; no real coverage.',
+    tag: 'NON-BINDING QUOTE',
+  },
+]
+
 export function LandingPage({ isAuthenticated = false, portalPath = '/merchant' }: Props) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [openFaq, setOpenFaq] = useState<number | null>(0)
+  const [walkStep, setWalkStep] = useState(0)
 
   function go(path: string) {
     setMobileMenuOpen(false)
@@ -135,58 +163,58 @@ export function LandingPage({ isAuthenticated = false, portalPath = '/merchant' 
                 <StatusBadge tone="info">AI-FIRST FINTECH PROTOTYPE</StatusBadge>
                 <StatusBadge tone="warning">DEMO / NON-BINDING</StatusBadge>
               </div>
-              <h1>Intelligent protection for every merchant.</h1>
+              <h1>Protection that understands your business.</h1>
               <p className="landing-hero-lead">
-                Understand your business better with AI-powered invoice intelligence, restocking insights and simpler
-                protection experiences.
+                AI-powered merchant intelligence that transforms everyday business activity into understandable
+                insurance recommendations.
               </p>
               <div className="landing-hero-actions">
                 <button type="button" className="btn-primary btn-lg" onClick={() => go(isAuthenticated ? portalPath : '/register')}>
-                  {isAuthenticated ? 'Go to Dashboard' : 'Get Started'} <ArrowRight size={18} />
+                  {isAuthenticated ? 'Enter Merchant Portal' : 'Explore Merchant Protection'} <ArrowRight size={18} />
                 </button>
                 <a href="#how-it-works" className="btn-secondary btn-lg">
-                  Explore how it works
+                  See How It Works
                 </a>
               </div>
               <p className="landing-hero-note">
-                Built by Team DATA NOVA for the Paytm Build for India AI Hackathon. Deterministic rules govern all
-                eligibility, quotes, and consent checks.
+                HACKATHON PROTOTYPE · Built by Team DATA NOVA for the Paytm Build for India AI Hackathon.
+                Not an official Paytm product; all quotes and policies are simulated.
               </p>
             </div>
 
             <div className="landing-hero-visual" aria-label="Illustrative merchant dashboard preview">
               <div className="hero-preview-header">
                 <div>
-                  <span className="eyebrow">ILLUSTRATIVE WORKSPACE PREVIEW</span>
-                  <strong>Merchant Intelligence Snapshot</strong>
+                  <span className="eyebrow">SIMULATED MERCHANT INTELLIGENCE PREVIEW</span>
+                  <strong>Demo Kirana Mart · Protection Overview</strong>
                 </div>
                 <StatusBadge tone="info">AI + Deterministic</StatusBadge>
               </div>
               <div className="hero-preview-metrics">
                 <div className="hero-metric-box">
-                  <small>Restocking Signal</small>
-                  <strong>Supplier Batch Detected</strong>
-                  <span>Consent-gated · Rule matched</span>
+                  <small>Invoice Intelligence</small>
+                  <strong>₹20,540 + ₹1,027 GST</strong>
+                  <span>Grand total ₹21,567 · Confirmed</span>
                 </div>
                 <div className="hero-metric-box">
-                  <small>Invoice AI</small>
-                  <strong>Line Items Extracted</strong>
-                  <span>Human confirmation required</span>
+                  <small>Potential Risk Signals</small>
+                  <strong>Stock &amp; Fire Exposure</strong>
+                  <span>Historical purchases ≠ current stock</span>
                 </div>
               </div>
               <div className="hero-preview-card">
                 <div className="hero-preview-row">
                   <Sparkles size={16} />
-                  <span>AI Explanation</span>
-                  <StatusBadge tone="success">Grounded</StatusBadge>
+                  <span>Suraksha Intelligence Engine</span>
+                  <StatusBadge tone="success">Catalogue Matched</StatusBadge>
                 </div>
                 <p>
-                  &ldquo;Confirmed invoice covers wholesale electronics restocking. Merchant Stock Protection may be
-                  relevant for inventory in store; indicative preview only.&rdquo;
+                  &ldquo;Confirmed purchases include packaged groceries and cooking oil. Merchant Stock Protection may
+                  be relevant—confirm current stock value and premises details before previewing a quote.&rdquo;
                 </p>
                 <div className="hero-preview-footer">
-                  <span>INDICATIVE / NON-BINDING PREVIEW</span>
-                  <span>No real coverage</span>
+                  <span>DEMO ONLY · NON-BINDING PREVIEW</span>
+                  <span>No active coverage</span>
                 </div>
               </div>
             </div>
@@ -202,20 +230,45 @@ export function LandingPage({ isAuthenticated = false, portalPath = '/merchant' 
           </div>
         </section>
 
-        <section className="landing-section" id="how-it-works">
+        <section className="landing-section" id="problem">
           <div className="landing-container">
             <div className="landing-section-head">
-              <span className="eyebrow">HOW IT WORKS</span>
-              <h2>Five transparent stages from merchant activity to explainable protection</h2>
+              <span className="eyebrow">THE REAL-WORLD PROBLEM</span>
+              <h2>Why small merchants struggle with business insurance discovery</h2>
+              <p>Small retailers manage daily stock and supplier payments without clear guidance on protection.</p>
+            </div>
+            <div className="landing-cards-grid">
+              {[
+                { title: 'Insurance is difficult to understand', desc: 'Policy wording, deductibles, and exclusions are often dense and hard to compare.' },
+                { title: 'Unclear which risks matter', desc: 'Kirana and retail owners may not know how fire, water damage, burglary, or spoilage apply to their shop.' },
+                { title: 'Disconnected from business activity', desc: 'Supplier invoices and restocking cycles rarely connect to protection discovery.' },
+                { title: 'Hidden exclusions & eligibility gaps', desc: 'Merchants discover missing information or exclusions too late without guided explanation.' },
+              ].map(item => (
+                <article className="landing-feature-card" key={item.title}>
+                  <h3>{item.title}</h3>
+                  <p>{item.desc}</p>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="landing-section landing-section-alt" id="how-it-works">
+          <div className="landing-container">
+            <div className="landing-section-head">
+              <span className="eyebrow">HOW SURAKSHA AI WORKS</span>
+              <h2>Seven transparent steps from invoice upload to informed merchant decision</h2>
               <p>Every stage respects explicit merchant consent and separates AI understanding from deterministic rules.</p>
             </div>
             <div className="landing-steps-grid">
               {[
-                { step: '01', title: 'Merchant activity & invoices', desc: 'Consented payment events and uploaded supplier invoices establish real business context.' },
-                { step: '02', title: 'AI-powered document understanding', desc: 'Multimodal AI extracts supplier details, invoice numbers, line items, taxes, and flags missing fields.' },
-                { step: '03', title: 'Merchant restocking intelligence', desc: 'Deterministic rules detect restocking signals while LLMs explain purchasing patterns clearly.' },
-                { step: '04', title: 'Explainable protection options', desc: 'Review illustrative Merchant Stock or Goods-in-Transit options with clear exclusions.' },
-                { step: '05', title: 'Indicative quote preview', desc: 'Deterministic Decimal math calculates non-binding indicative premiums and simulated lifecycle history.' },
+                { step: '01', title: 'Merchant uploads invoice', desc: 'Private upload (PDF, JPEG, or PNG) with explicit v2-multi-ai consent.' },
+                { step: '02', title: 'AI extracts & reconciles', desc: 'OpenAI primary + Gemini fallback extract line items, taxes, and Decimal totals.' },
+                { step: '03', title: 'Merchant reviews & confirms', desc: 'Extracted values remain suggestions until the merchant edits and confirms them.' },
+                { step: '04', title: 'Intelligence identifies exposures', desc: 'Suraksha Intelligence Engine links confirmed purchases to potential business risks.' },
+                { step: '05', title: 'AI explains protection options', desc: 'Multilingual Copilot & RAG cite authorized demo catalogue terms and missing info.' },
+                { step: '06', title: 'Deterministic quote preview', desc: 'Backend rules calculate non-binding indicative premiums and What-If scenarios.' },
+                { step: '07', title: 'Informed merchant decision', desc: 'Explore or dismiss options with full auditability and zero forced purchase.' },
               ].map(item => (
                 <article className="landing-step-card" key={item.step}>
                   <span className="landing-step-num">{item.step}</span>
@@ -227,33 +280,62 @@ export function LandingPage({ isAuthenticated = false, portalPath = '/merchant' 
           </div>
         </section>
 
-        <section className="landing-section landing-section-alt" id="ai-capabilities">
+        <section className="landing-section" id="ai-capabilities">
           <div className="landing-container">
             <div className="landing-section-head">
-              <span className="eyebrow">AI CAPABILITIES</span>
-              <h2>Genuine multimodal and LLM intelligence where it matters</h2>
-              <p>AI is essential to understanding documents and explaining protection—never for fabricating quotes or bypassing consent.</p>
+              <span className="eyebrow">INTELLIGENCE CAPABILITIES</span>
+              <h2>Working AI &amp; deterministic capabilities built into suraksh(AI)</h2>
+              <p>Every capability below links directly to an implemented feature in the application.</p>
             </div>
             <div className="landing-cards-grid">
-              <article className="landing-feature-card">
-                <div className="landing-icon-box"><FileSearch size={20} /></div>
-                <h3>Multimodal invoice intelligence</h3>
-                <p>Reads PDF, JPEG, and PNG invoices to extract structured line items, taxes, and totals, reconciling values with Decimal precision before human confirmation.</p>
-              </article>
-              <article className="landing-feature-card">
-                <div className="landing-icon-box"><TrendingUp size={20} /></div>
-                <h3>LLM-powered merchant insights</h3>
-                <p>Interprets consented payment events and confirmed invoices to summarize restocking patterns, highlight missing context, and suggest practical next steps.</p>
-              </article>
-              <article className="landing-feature-card">
-                <div className="landing-icon-box"><Sparkles size={20} /></div>
-                <h3>Context-aware protection explanations</h3>
-                <p>Explains why an illustrative product fits, what is covered, what is excluded, and why eligibility passed or failed based strictly on verified records.</p>
-              </article>
-              <article className="landing-feature-card">
-                <div className="landing-icon-box"><Bot size={20} /></div>
-                <h3>AI merchant assistant</h3>
-                <p>Answers merchant questions about invoices, restocking signals, quote breakdowns, consent, and insurance terminology using only authorized merchant data.</p>
+              {[
+                { icon: <FileSearch size={20} />, title: 'AI Invoice Intelligence', desc: 'Multimodal extraction with OpenAI + Gemini fallback, Decimal subtotal/GST reconciliation, and mandatory human review.' },
+                { icon: <TrendingUp size={20} />, title: 'Merchant Protection Intelligence Engine', desc: 'Normalizes confirmed purchases, payment signals, and restocking insights without confusing purchases with current stock.' },
+                { icon: <Shield size={20} />, title: 'Explainable Risk Graph', desc: 'Visualizes evidence → business activity → potential exposure → insurance category → matching demo product.' },
+                { icon: <PackageCheck size={20} />, title: 'Moment-of-Need Recommendations', desc: 'Surfaces relevant protection categories with rationale, exclusions, and missing merchant inputs.' },
+                { icon: <Bot size={20} />, title: 'Multilingual Merchant Copilot', desc: 'Supports English, Tamil, Hindi, Kannada, Malayalam, and Telugu using plain, everyday language.' },
+                { icon: <Sparkles size={20} />, title: 'What-If Insurance Simulator', desc: 'Calculates illustrative deductible and loss outcomes against actual demo catalogue rules, or states limitations clearly.' },
+                { icon: <Lock size={20} />, title: 'Insurance Document Intelligence (RAG)', desc: 'Retrieves authorized demo catalogue & guide sections with explicit citations and abstains when unsupported.' },
+              ].map(cap => (
+                <article className="landing-feature-card" key={cap.title}>
+                  <div className="landing-icon-box">{cap.icon}</div>
+                  <h3>{cap.title}</h3>
+                  <p>{cap.desc}</p>
+                  <button type="button" className="text-button grant-button" onClick={() => go(isAuthenticated ? portalPath : '/login')}>
+                    Open in portal →
+                  </button>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="landing-section landing-section-alt" id="walkthrough">
+          <div className="landing-container">
+            <div className="landing-section-head">
+              <span className="eyebrow">INTERACTIVE PRODUCT WALKTHROUGH · SIMULATED DATA</span>
+              <h2>Sample journey: Demo Kirana Mart</h2>
+              <p>Step through how synthetic confirmed purchases become grounded, non-binding protection insights.</p>
+            </div>
+            <div className="landing-faq-wrap">
+              <div className="prompt-chips" role="tablist" aria-label="Walkthrough steps">
+                {WALKTHROUGH_STEPS.map((st, idx) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={walkStep === idx}
+                    className={`prompt-chip ${walkStep === idx ? 'active' : ''}`}
+                    onClick={() => setWalkStep(idx)}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+              <article className="landing-feature-card" style={{ marginTop: 12 }}>
+                <StatusBadge tone="warning">{WALKTHROUGH_STEPS[walkStep].tag}</StatusBadge>
+                <h3 style={{ marginTop: 8 }}>{WALKTHROUGH_STEPS[walkStep].label}</h3>
+                <p>{WALKTHROUGH_STEPS[walkStep].summary}</p>
               </article>
             </div>
           </div>
@@ -364,11 +446,11 @@ export function LandingPage({ isAuthenticated = false, portalPath = '/merchant' 
             </div>
             <div className="landing-about-card">
               <Shield size={24} />
-              <h3>Ready to explore the prototype?</h3>
-              <p>Sign in or create an account to walk through the complete merchant intelligence and simulated protection journey.</p>
+              <h3>Help merchants understand protection before they need it.</h3>
+              <p>Sign in or create an account to explore the complete Merchant Protection Intelligence prototype.</p>
               <div className="landing-hero-actions">
-                <button type="button" className="btn-primary" onClick={() => go('/register')}>
-                  Get Started
+                <button type="button" className="btn-primary" onClick={() => go(isAuthenticated ? portalPath : '/register')}>
+                  Enter Merchant Portal
                 </button>
                 <button type="button" className="btn-secondary" onClick={() => go('/login')}>
                   Sign In

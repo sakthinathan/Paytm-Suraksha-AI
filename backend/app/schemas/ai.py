@@ -73,6 +73,15 @@ class AssistantQuestionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     question: str = Field(..., min_length=2, max_length=1000)
+    language: str = Field(default="en", pattern="^(en|ta|hi|kn|ml|te)$")
+
+
+class AssistantCitation(BaseModel):
+    doc_id: str
+    title: str
+    section: str
+    version: str
+    source_type: str
 
 
 class AssistantAnswerResponse(BaseModel):
@@ -85,3 +94,6 @@ class AssistantAnswerResponse(BaseModel):
     is_simulated: bool
     provider: str
     model: str
+    language: str = "en"
+    abstained: bool = False
+    citations: list[AssistantCitation] = Field(default_factory=list)
