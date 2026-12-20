@@ -1,13 +1,13 @@
 """Add invoice retention, legal hold, and deletion metadata.
 
-Revision ID: 0011_invoice_privacy_retention_deletion
+Revision ID: 0011_invoice_privacy_retention
 Revises: 0010_merchant_feedback
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0011_invoice_privacy_retention_deletion"
+revision = "0011_invoice_privacy_retention"
 down_revision = "0010_merchant_feedback"
 branch_labels = None
 depends_on = None
