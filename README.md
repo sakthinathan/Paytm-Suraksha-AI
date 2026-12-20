@@ -260,7 +260,6 @@ See [Database ERD](docs/DATABASE_ERD.md) and [migrations/versions](backend/migra
 | **Business Impact & Pilot** | Business model, proposed 45-day pilot & budget model | [docs/BUSINESS_IMPACT_AND_PILOT.md](docs/BUSINESS_IMPACT_AND_PILOT.md) |
 | **Demo & Pitch Script** | 2-min pitch, 5-min 12-step technical demo & diagrams | [docs/DEMO_AND_PITCH_SCRIPT.md](docs/DEMO_AND_PITCH_SCRIPT.md) |
 | **Merchant Interview Template** | 10–20 real merchant field discovery questionnaire | [docs/MERCHANT_INTERVIEW_TEMPLATE.md](docs/MERCHANT_INTERVIEW_TEMPLATE.md) |
-| **Judge Scoring Report** | Before/after rubric scoring & evidence | [docs/FINAL_JUDGE_SCORING_REPORT.md](docs/FINAL_JUDGE_SCORING_REPORT.md) |
 | **Free Cloud Deployment** | Vercel, Render & Supabase deployment guide | [docs/FREE_CLOUD_DEPLOYMENT.md](docs/FREE_CLOUD_DEPLOYMENT.md) |
 
 ---
