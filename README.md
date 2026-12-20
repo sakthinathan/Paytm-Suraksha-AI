@@ -1,24 +1,306 @@
-# Paytm Suraksha AI — Data Nova
+# Paytm Suraksh(AI) — Merchant Protection Intelligence Platform
 
-**Hackathon prototype. Not an official Paytm product.** This prototype uses demo merchant data. It does not connect to payment rails, collect premiums, or issue real policies. Its simulated policy records are not proof of insurance and create no coverage.
+> **HACKATHON PROTOTYPE · TEAM DATA NOVA · PAYTM BUILD FOR INDIA (BENGALURU EDITION)**  
+> **Not an official Paytm product.** This prototype uses synthetic merchant data, illustrative demo insurance products, and simulated policy records. It does not connect to live payment rails, collect premiums, perform insurer-approved underwriting, or issue real insurance policies.
 
-## Current demo scope (Tasks 001–006)
+## Table of Contents
 
-The prototype includes authenticated merchant profiles and consent management, simulated payment events and deterministic restocking signals, private invoice upload with schema-guided extraction and merchant review, a versioned demo insurance catalogue with deterministic eligibility and indicative premium previews, and a mock-only simulated policy lifecycle. Invoice-based eligibility requires explicit `invoice_processing` and `insurance_offer_notifications` consent. Event data is read only when both event consents are active. Local mock extraction works without AI credentials and is clearly labeled `MOCK_PROVIDER`; it returns a blank review template and does not read document contents. Real multimodal extraction is opt-in through a configured provider, API key and model.
+- [Live Demo & Project Links](#live-demo--project-links)
+- [1. Problem](#1-problem)
+- [2. What Is Paytm Suraksha AI?](#2-what-is-paytm-suraksha-ai)
+- [3. So What?](#3-so-what)
+- [4. Now What?](#4-now-what)
+- [5. Business Model](#5-business-model)
+- [6. Existing Gap](#6-existing-gap)
+- [7. What We Showcase](#7-what-we-showcase)
+- [8. Solution](#8-solution)
+- [9. Expected Impact](#9-expected-impact)
+- [Project Architecture, Codebase & Core Implementation](#project-architecture-codebase--core-implementation)
+  - [10. Technology Stack](#10-technology-stack)
+  - [11. Repository Structure](#11-repository-structure)
+  - [12. Core Backend Implementations](#12-core-backend-implementations)
+  - [13. Core Frontend Implementations](#13-core-frontend-implementations)
+  - [14. AI Architecture](#14-ai-architecture)
+  - [15. Database Design & Migrations](#15-database-design--migrations)
+- [Technical Documentation](#technical-documentation)
+- [16. Demo Walkthrough](#16-demo-walkthrough)
+- [17. Testing & Quality](#17-testing--quality)
+- [18. Security, Limitations & Regulatory Boundaries](#18-security-limitations--regulatory-boundaries)
+- [Local Setup, Demo Seeding & Deployment](#local-setup-demo-seeding--deployment)
 
-Every insurance product term, exclusion, limit and rate is DEMO / ILLUSTRATIVE. Quote previews are non-binding and do not create coverage. Simulated policy records are marked `SIMULATED` / `DEMO ONLY`, are not real policies, do not activate coverage and are not proof of insurance. No insurer partnership or product approval is claimed. The app cannot issue real policies, collect premiums, start checkout or accept payments.
+---
 
-Read the [HLD](docs/HLD.md), [LLD](docs/LLD.md), [database ERD](docs/DATABASE_ERD.md), [API specification](docs/API_SPEC.md), and [implementation plan](docs/IMPLEMENTATION_PLAN.md).
+# Live Demo & Project Links
 
-## Prerequisites
+| Resource | URL / Location | Status |
+| --- | --- | --- |
+| Live Frontend Application (Vercel) | https://paytm-suraksha-ai.vercel.app | LIVE |
+| Backend API Base URL (Render) | https://suraksh-ai-api.onrender.com | LIVE |
+| Backend Health / Readiness | https://suraksh-ai-api.onrender.com/health/ready | LIVE (`{"status":"ok","database":"connected"}`) |
+| Swagger API Documentation | https://suraksh-ai-api.onrender.com/docs | LIVE |
+| GitHub Repository | https://github.com/sakthinathan/Paytm-Suraksha-AI | LIVE |
+| Technical Documentation | [Technical Documentation Hub](#technical-documentation) | LIVE |
 
-- Python 3.11+
-- Node.js 20.19+ or 22.12+ and npm
-- Supabase project for real Supabase Auth; local demo identity mode is available for development
-- PostgreSQL/Supabase database for deployment (SQLite is used by default for local development)
+> **Note:** Render Free Web Services spin down after inactivity (cold starts ~30–60 seconds). Runtime status labels are updated after live verification.
 
-## Configure the backend
+---
 
+## 1. Problem
+
+Small retail and kirana merchants operate with thin working-capital buffers while facing recurring operational exposures:
+
+- Shop inventory and business assets are exposed to unexpected losses (fire, electrical faults, monsoon flooding, theft/burglary, spoilage).
+- Merchants often have limited clarity on which insurance categories are relevant to their specific shop type.
+- Policy terminology, deductibles, and exclusions are dense and difficult to understand.
+- Traditional insurance discovery is disconnected from day-to-day business activity such as supplier restocking and purchase invoices.
+- After an unexpected loss, unprotected merchants may rely on personal savings, working capital, or informal borrowing.
+
+## 2. What Is Paytm Suraksha AI?
+
+**Paytm Suraksh(AI)** is a context-aware **Merchant Protection Intelligence** and insurance discovery prototype built by **Team DATA NOVA**. With explicit merchant consent, it connects everyday business context (merchant profile, confirmed supplier invoices, and simulated restocking activity) to explainable risk insights, multilingual explanations, and deterministic illustrative quote previews.
+
+It is an **independent hackathon prototype**, not an officially approved Paytm product or a licensed insurer.
+
+## 3. So What?
+
+- Business disruption or stock loss directly threatens a small merchant's daily income and working capital.
+- Unclear insurance wording and hidden exclusions make protection decisions slow or intimidating.
+- Generic product brochures fail to explain *why* a specific protection category matters to an individual shop.
+
+## 4. Now What?
+
+Paytm Suraksh(AI) demonstrates an explainable, consent-first approach:
+
+- Capture merchant business context only with **explicit, purpose-specific consent**.
+- Extract and reconcile supplier invoice details with **mandatory human review and confirmation** before using them downstream.
+- Identify **potential business exposures** without fabricating actuarial scores or assuming historical purchases equal current stock.
+- Explain **relevant protection categories** grounded in the actual versioned demo catalogue.
+- Provide **plain-language multilingual explanations** in 6 languages while preserving exact untranslated legal terms.
+- Allow merchants to explore **deterministic What-If scenarios**, **illustrative products**, and **exclusions**.
+
+## 5. Business Model
+
+> **Proposed Model Only:** The B2B2C model below describes a potential future commercial route and is **not** a currently operational revenue stream.
+
+- **Merchant-facing discovery:** Embedded protection intelligence and educational quote discovery inside a merchant workspace.
+- **Authorised distribution partner:** Potential distribution through a licensed insurance broking entity (e.g., Paytm Insurance Broking), subject to regulatory approvals and partner agreements.
+- **Permitted remuneration:** Potential commission or permitted distribution fee under applicable insurance regulations.
+- **Licensed insurer responsibilities:** Underwriting, risk acceptance, pricing, policy issuance, servicing, and claims remain strictly with the licensed insurer.
+
+## 6. Existing Gap
+
+- Insurance discovery is often separate from a merchant's actual supplier purchases and restocking workflows.
+- Generic product summaries rarely connect to the specific goods a merchant stocks.
+- Exclusions, deductibles, and claim documentation requirements are hard to parse for first-time buyers.
+- Merchants benefit from contextual, evidence-grounded, multilingual explanations rather than static forms.
+
+## 7. What We Showcase
+
+Implemented capabilities in the current prototype:
+
+1. **Merchant Registration, Authentication & Consent Management** (Supabase Auth + local demo mode, explicit `v2-multi-ai` multi-provider consent upgrade & revocation).
+2. **Simulated Payment Events & Deterministic Restocking Signals** (`SIMULATOR` source disclosure, configurable rule thresholds).
+3. **Private Invoice Upload, AI Extraction & Merchant Review** (OpenAI primary + Google Gemini fallback, Decimal reconciliation, mandatory human confirmation).
+4. **Suraksha Intelligence Engine (SIE)** (normalized merchant context distinguishing historical confirmed purchases from current inventory).
+5. **Explainable AI Risk Graph** (interactive `EVIDENCE → ACTIVITY → EXPOSURE → CATEGORY → PRODUCT` explorer).
+6. **Deterministic What-If Insurance Simulator** (catalogue-bounded payout math and explicit refusal when unsupported).
+7. **Six-Language RAG Merchant Copilot** (`en`, `ta`, `hi`, `kn`, `ml`, `te` with `DEMO_CATALOGUE` / `PROTOTYPE_GUIDE` citations, abstention, and preserved legal terms).
+8. **Versioned Illustrative Insurance Catalogue** (`Merchant Stock Protection`, `Goods-in-Transit Protection`).
+9. **Deterministic Eligibility & Indicative Non-Binding Quote Previews** (with simulated policy lifecycle history).
+10. **Merchant Discovery & Recommendation Feedback Loop** (`Useful` / `Report irrelevant` + discovery survey + Admin aggregated summary).
+11. **Ten-Category Synthetic AI Trust & Evaluation Engine** (reconciliation, GSTIN, grounding, citations, abstention, consent, isolation, fallback).
+12. **Role-Aware Multi-Portal Architecture** (Merchant Portal, Consumer Phase 2 educational placeholder, and Admin Operations Portal).
+
+## 8. Solution
+
+**End-to-End Merchant Journey:**
+
+`Merchant onboarding` → `Explicit consent` → `Merchant activity context` → `Invoice intelligence` → `Merchant confirmation` → `Protection Intelligence` → `Explainable Risk Graph` → `Product discovery` → `What-If scenarios` → `Multilingual Copilot` → `Merchant feedback`
+
+```mermaid
+flowchart LR
+  M["Merchant Portal (React + Vite)"] -->|HTTPS + JWT| API["FastAPI Backend"]
+  API -->|Consent v2-multi-ai Gate| ORCH["Extraction Orchestrator"]
+  ORCH -->|Primary| OAI["OpenAI Responses API"]
+  ORCH -->|Eligible Fallback| GEM["Google Gemini (gemini-3.8-flash)"]
+  ORCH --> VAL["Decimal Reconciliation & GSTIN Validation"]
+  VAL -->|Merchant Confirmed Only| SIE["Suraksha Intelligence Engine"]
+  SIE --> RG["Explainable Risk Graph"]
+  SIE --> WIF["What-If Simulator"]
+  SIE --> RAG["BM25 RAG + 6-Language Copilot"]
+  SIE --> QUOTE["Deterministic Eligibility & Quote Preview"]
+```
+
+## 9. Expected Impact
+
+- **Improve awareness** of potential business exposures tied to real supplier purchases.
+- **Simplify insurance language** across 6 Indian/English languages without distorting legal terms.
+- **Increase discovery relevance** by matching confirmed business categories to available catalogue products.
+- **Reduce friction** in understanding exclusions, deductibles, and missing information before quoting.
+- **Validate with real merchants** via a structured 45-day pilot and 10–20 merchant field interview protocol.
+
+> **Targets vs Measured Results:** Pilot metrics (70% onboarding completion, 80% invoice review completion, 100% evidence-backed recommendations, 0 unsupported claims, 70% usefulness rating, 30% faster exclusion understanding) are **proposed 45-day pilot targets**, not live field results. See [Business Impact & Pilot Plan](docs/BUSINESS_IMPACT_AND_PILOT.md).
+
+---
+
+# Project Architecture, Codebase & Core Implementation
+
+## 10. Technology Stack
+
+| Layer | Technologies Implemented |
+| --- | --- |
+| **Frontend** | React 19, TypeScript 5.9, Vite 8, Lucide React (`lucide-react`) |
+| **Backend** | Python 3.11+, FastAPI, Pydantic v2 & `pydantic-settings`, Uvicorn, `httpx` |
+| **Database & Migrations** | SQLAlchemy 2.0, Alembic (`0001`–`0010`), PostgreSQL 16 (`psycopg`), SQLite (local dev/tests) |
+| **Authentication & Authorisation** | Supabase Auth (JWT via JWKS / HS256 using `PyJWT`), explicit development-only identity mode, role-based access (`MERCHANT`, `CONSUMER`, `ADMIN`) |
+| **AI & LLM Providers** | OpenAI Responses API (`httpx`), Google Gemini via official `google-genai` SDK (`gemini-3.8-flash` default), explicit `MOCK_PROVIDER` for `AI_MODE=simulated` |
+| **Invoice Processing & Storage** | Private Supabase Storage / owner-only local storage, `pypdf`, `Pillow`, SHA-256 deduplication & integrity checks |
+| **Testing & Quality Assurance** | `pytest`, `ruff`, `vitest`, `@testing-library/react`, Playwright E2E, `npm audit` |
+| **Deployment & Hosting** | Vercel Hobby (`frontend/vercel.json`), Render Free Web Service (`render.yaml`), Supabase Free (PostgreSQL + Auth + private Storage) |
+
+## 11. Repository Structure
+
+```text
+.
+├── .github/workflows/quality.yml       # CI: Ruff, SQLite & PostgreSQL 16 pytest, TS/Vite build, Vitest, Playwright E2E, npm audit
+├── backend/
+│   ├── app/
+│   │   ├── api/                        # FastAPI routers (auth_roles, merchants, consents, events, invoices, insurance, simulations, ai, consumer, admin)
+│   │   ├── core/                       # Settings validation, SQLAlchemy engine, JWT auth/RBAC, rate limiting, metrics
+│   │   ├── models/                     # ORM models (merchant, consent, events, invoices, insurance, feedback, platform)
+│   │   ├── schemas/                    # Pydantic v2 request/response contracts
+│   │   └── services/                   # Business logic: SIE, recommendations, What-If, RAG, AI evaluation, extraction orchestrator, eligibility, simulations
+│   ├── migrations/versions/            # Alembic revisions 0001 through 0010
+│   └── tests/                          # Unit, API, security, PostgreSQL integration & AI evaluation tests
+├── frontend/
+│   ├── src/
+│   │   ├── components/                 # Reusable UI & domain components (BrandLockup, InvoiceTools, IntelligenceHub, InsuranceInsightsCard, MerchantAssistant, etc.)
+│   │   ├── pages/                      # LandingPage, App (Merchant), ConsumerPortal, AdminPortal
+│   │   ├── services/                   # Typed API client & Supabase auth service
+│   │   └── types/                      # TypeScript domain contracts
+│   └── e2e/                            # Playwright specs (demo-journey, responsive, account-menu, session-stability, brand-contrast)
+├── docs/                               # HLD, LLD, API Spec, ERD, AI Architecture, Pilot, RLS, Evaluation & Demo scripts
+├── render.yaml                         # Render Free Web Service blueprint
+├── .env.example                        # Local development environment template
+└── .env.staging.example                # Staging PostgreSQL/Supabase/AI template
+```
+
+## 12. Core Backend Implementations
+
+| Capability | Primary Source Modules |
+| --- | --- |
+| **Auth, JWT & RBAC** | [auth.py](backend/app/core/auth.py), [auth_roles.py](backend/app/api/auth_roles.py) |
+| **Merchant Profile & Ownership Isolation** | [merchant_service.py](backend/app/services/merchant_service.py), [merchants.py](backend/app/api/merchants.py) |
+| **Consent Management & `v2-multi-ai` Upgrade** | [consent_service.py](backend/app/services/consent_service.py), [consents.py](backend/app/api/consents.py), [consent.py](backend/app/schemas/consent.py) |
+| **Simulated Payment Events & Restocking Rules** | [events/service.py](backend/app/services/events/service.py), [events/rules.py](backend/app/services/events/rules.py), [events.py](backend/app/api/events.py) |
+| **Private Invoice Storage & Extraction Orchestration** | [storage.py](backend/app/services/invoices/storage.py), [orchestrator.py](backend/app/services/invoices/providers/orchestrator.py), [multimodal_provider.py](backend/app/services/invoices/providers/multimodal_provider.py), [gemini_provider.py](backend/app/services/invoices/providers/gemini_provider.py) |
+| **GSTIN, Decimal Reconciliation & Merchant Review** | [validation.py](backend/app/services/invoices/validation.py), [invoices/service.py](backend/app/services/invoices/service.py), [invoices.py](backend/app/api/invoices.py) |
+| **Insurance Catalogue, Eligibility & Quote Math** | [eligibility/service.py](backend/app/services/eligibility/service.py), [eligibility/rules.py](backend/app/services/eligibility/rules.py), [eligibility/pricing.py](backend/app/services/eligibility/pricing.py), [insurance.py](backend/app/api/insurance.py) |
+| **Simulated Policy Lifecycle** | [simulations/service.py](backend/app/services/simulations/service.py), [simulations.py](backend/app/api/simulations.py) |
+| **Suraksha Intelligence Engine & Risk Graph** | [intelligence_engine.py](backend/app/services/intelligence_engine.py), [recommendations.py](backend/app/services/recommendations.py) |
+| **What-If Insurance Simulator** | [what_if_simulator.py](backend/app/services/what_if_simulator.py) |
+| **RAG Retrieval & Multilingual Copilot** | [rag_service.py](backend/app/services/rag_service.py), [ai/service.py](backend/app/services/ai/service.py), [ai.py](backend/app/api/ai.py) |
+| **Merchant Feedback & Admin Aggregation** | [merchants.py](backend/app/api/merchants.py), [admin.py](backend/app/api/admin.py) |
+| **10-Category Synthetic AI Evaluation** | [ai_evaluation.py](backend/app/services/ai_evaluation.py) |
+
+## 13. Core Frontend Implementations
+
+| Feature | Component / Page |
+| --- | --- |
+| **Public Landing Page & Interactive Walkthrough** | [LandingPage.tsx](frontend/src/pages/LandingPage.tsx), [BrandLockup.tsx](frontend/src/components/BrandLockup.tsx) |
+| **Authentication & Portal Role Selection** | [AuthScreen.tsx](frontend/src/components/AuthScreen.tsx), [auth.ts](frontend/src/services/auth.ts) |
+| **Merchant Portal Shell & Dashboard** | [App.tsx](frontend/src/pages/App.tsx), [DemoWalkthrough.tsx](frontend/src/components/DemoWalkthrough.tsx), [AIStatusCard.tsx](frontend/src/components/AIStatusCard.tsx) |
+| **Consent Preferences & History (`v1` → `v2-multi-ai`)** | [ConsentPreferences.tsx](frontend/src/components/ConsentPreferences.tsx), [ConsentHistory.tsx](frontend/src/components/ConsentHistory.tsx) |
+| **Invoice Upload, Reconciliation & Review** | [InvoiceTools.tsx](frontend/src/components/InvoiceTools.tsx) |
+| **Protection Intelligence, Risk Graph & What-If** | [IntelligenceHub.tsx](frontend/src/components/IntelligenceHub.tsx) |
+| **Insurance Insights & Feedback Controls** | [InsuranceInsightsCard.tsx](frontend/src/components/InsuranceInsightsCard.tsx) |
+| **Multilingual Copilot & RAG Citations** | [MerchantAssistant.tsx](frontend/src/components/MerchantAssistant.tsx) |
+| **Product Catalogue, Quotes & Simulated Policies** | [InsuranceTools.tsx](frontend/src/components/InsuranceTools.tsx), [SimulationWorkspace.tsx](frontend/src/components/SimulationWorkspace.tsx) |
+| **Admin Operations, Eval & Feedback Dashboard** | [AdminPortal.tsx](frontend/src/pages/AdminPortal.tsx) |
+| **Consumer Portal (Phase 2 Educational Placeholder)** | [ConsumerPortal.tsx](frontend/src/pages/ConsumerPortal.tsx) |
+
+## 14. AI Architecture
+
+- **Provider abstraction:** `AIService` ([ai/service.py](backend/app/services/ai/service.py)) separates `AI_MODE=real` (OpenAI primary + configured Gemini fallback) from explicit `AI_MODE=simulated` (`MOCK_PROVIDER`). Real mode never silently falls back to mock extraction.
+- **Invoice extraction fallback:** `InvoiceExtractionOrchestrator` ([orchestrator.py](backend/app/services/invoices/providers/orchestrator.py)) runs OpenAI first, and triggers at most one bounded Google Gemini (`gemini-3.8-flash` default) attempt only for eligible errors (timeout, HTTP 5xx, empty/malformed output, schema error) when `INVOICE_EXTRACTION_FALLBACK_ENABLED=true`, `GEMINI_API_KEY` is configured, and the merchant holds active `v2-multi-ai` consent.
+- **Deterministic validation & human review:** Extracted JSON is parsed with `parse_float=Decimal`, validated via `InvoiceDocumentData`, and reconciled with `Decimal` arithmetic (`sum(line_items) = subtotal`, `subtotal + taxes + charges = grand_total`). Fictional demo GSTIN placeholders emit non-blocking warnings; real invalid GSTINs block confirmation until corrected.
+- **Catalogue-grounded RAG & abstention:** `retrieve_relevant_chunks()` ([rag_service.py](backend/app/services/rag_service.py)) scores authorized `DEMO_CATALOGUE` and `PROTOTYPE_GUIDE` chunks via BM25, attaches explicit citations, and abstains (`abstained=true`) when no section meets the threshold.
+- **Multilingual Copilot:** Supports `en`, `ta`, `hi`, `kn`, `ml`, and `te` while preserving untranslated legal terms (`Sum Insured`, `Deductible`, `DEMO ONLY`, `NON-BINDING`).
+- **Synthetic evaluation:** `run_synthetic_evaluation()` ([ai_evaluation.py](backend/app/services/ai_evaluation.py)) evaluates 10 synthetic safety/grounding scenarios; synthetic results verify deterministic guardrails and do not claim live production model accuracy.
+
+## 15. Database Design & Migrations
+
+Alembic revisions (`0001`–`0010`) manage schema evolution across SQLite and PostgreSQL 16:
+
+- **Merchants & Identity:** `merchants`, `user_roles`, `consumer_profiles` (`0001`, `0002`, `0008`).
+- **Consent & Audit:** `consents` (partial unique active-consent index), `audit_logs`, `platform_audit_logs` (`0002`, `0007`, `0008`).
+- **Events & Restocking:** `payment_events`, `risk_events`, `event_rule_versions`, `event_suppressions` (`0003`).
+- **Invoices & Extractions:** `invoices` (unique `(merchant_id, file_sha256)`), `invoice_extractions` (versioned + `primary_provider`/`fallback_used`), `invoice_items`, `invoice_extraction_attempts` (`0004`, `0009`).
+- **Catalogue, Quotes & Simulated Policies:** `insurance_products`, `insurance_product_versions`, `eligibility_rule_versions`, `quote_decisions`, `quote_previews`, `simulated_policies`, `simulated_policy_events`, `simulation_confirmations` (`0005`, `0006`).
+- **Merchant Feedback:** `merchant_feedback` (`0010`).
+- **Append-Only Protections:** Migration `0007_append_only_history` enforces append-only triggers on `audit_logs` and `simulated_policy_events`. Simulated policy records are **not** real insurance policies.
+
+See [Database ERD](docs/DATABASE_ERD.md) and [migrations/versions](backend/migrations/versions).
+
+---
+
+# Technical Documentation
+
+| Document | Purpose | Link |
+| --- | --- | --- |
+| **HLD** | High-Level Design, system architecture & component responsibilities | [docs/HLD.md](docs/HLD.md) |
+| **LLD** | Low-Level Design & detailed implementation decisions | [docs/LLD.md](docs/LLD.md) |
+| **API Specification** | Backend endpoints & API contracts | [docs/API_SPEC.md](docs/API_SPEC.md) |
+| **Database ERD** | Database entities, relationships & schema | [docs/DATABASE_ERD.md](docs/DATABASE_ERD.md) |
+| **Implementation Plan** | Development phases & delivered capabilities | [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) |
+| **AI Architecture** | AI providers, orchestration, RAG & evaluation | [docs/AI_ARCHITECTURE.md](docs/AI_ARCHITECTURE.md) |
+| **Suraksha Intelligence Guide** | SIE schema, Risk Graph, What-If & demo reset | [docs/SURAKSHA_INTELLIGENCE_ARCHITECTURE.md](docs/SURAKSHA_INTELLIGENCE_ARCHITECTURE.md) |
+| **Production Readiness** | Security, deployment blockers & operational readiness | [docs/PRODUCTION_READINESS.md](docs/PRODUCTION_READINESS.md) |
+| **Responsible AI & RLS** | Consent, privacy, isolation, RLS policies & AI controls | [docs/RESPONSIBLE_AI_AND_RLS.md](docs/RESPONSIBLE_AI_AND_RLS.md) |
+| **Business Impact & Pilot** | Business model, proposed 45-day pilot & budget model | [docs/BUSINESS_IMPACT_AND_PILOT.md](docs/BUSINESS_IMPACT_AND_PILOT.md) |
+| **Demo & Pitch Script** | 2-min pitch, 5-min 12-step technical demo & diagrams | [docs/DEMO_AND_PITCH_SCRIPT.md](docs/DEMO_AND_PITCH_SCRIPT.md) |
+| **Merchant Interview Template** | 10–20 real merchant field discovery questionnaire | [docs/MERCHANT_INTERVIEW_TEMPLATE.md](docs/MERCHANT_INTERVIEW_TEMPLATE.md) |
+| **Judge Scoring Report** | Before/after rubric scoring & evidence | [docs/FINAL_JUDGE_SCORING_REPORT.md](docs/FINAL_JUDGE_SCORING_REPORT.md) |
+| **Free Cloud Deployment** | Vercel, Render & Supabase deployment guide | [docs/FREE_CLOUD_DEPLOYMENT.md](docs/FREE_CLOUD_DEPLOYMENT.md) |
+
+---
+
+# 16. Demo Walkthrough
+
+All demo records (`Demo Kirana Mart`, `DEMO-INV-2026-001`) are **synthetic / simulated**:
+
+1. Open `/` and click **Explore Merchant Protection** (or **Sign In**).
+2. Register/login as a **Merchant** and complete profile (`business_type: kirana`).
+3. Grant all 4 consents (`invoice_processing` records version `v2-multi-ai`).
+4. Trigger a simulated payment event (`SIMULATOR`) and inspect deterministic restocking detection.
+5. Upload `demo_invoice_01_simple.pdf`, run AI extraction, and review `₹20,540` subtotal + `₹1,027` GST = `₹21,567` grand total.
+6. Confirm the invoice, then open **Protection intelligence** to explore the **Explainable AI Risk Graph** and **What-If Simulator**.
+7. Open **Merchant AI Assistant**, choose a language (`en`, `ta`, `hi`, `kn`, `ml`, `te`), and inspect RAG citations.
+8. Open **Product catalogue & quotes** to generate an indicative non-binding quote and inspect simulated policy history.
+9. Submit recommendation feedback (`Useful` / `Report irrelevant`) and inspect Admin **AI Monitoring** (`Run Synthetic AI Evaluation`).
+
+Playwright screenshots are stored under [docs/screenshots](docs/screenshots). Full script: [Demo & Pitch Script](docs/DEMO_AND_PITCH_SCRIPT.md).
+
+# 17. Testing & Quality
+
+GitHub Actions ([quality.yml](.github/workflows/quality.yml)) runs on every pull request and push to `main`:
+
+- **Backend:** `ruff check app migrations tests`, SQLite & PostgreSQL 16 Alembic migrations (`0001`–`0010`), and `pytest` (including PostgreSQL integration tests).
+- **Frontend:** `tsc -b && vite build`, `vitest`, Playwright E2E across mobile (`390×844`), tablet (`768×1024`), and desktop (`1280×900`), and `npm audit --omit=dev`.
+- **Latest `main` CI:** [GitHub Actions Workflows](https://github.com/sakthinathan/Paytm-Suraksha-AI/actions) (commit `6fef50d` passed).
+
+# 18. Security, Limitations & Regulatory Boundaries
+
+- Independent hackathon prototype by Team DATA NOVA; **not** an official Paytm product.
+- No proprietary Paytm merchant data, live insurer integrations, insurer-approved underwriting/pricing, premium collection, checkout, or real policy issuance.
+- Consumer portal (`/consumer`) is a Phase 2 educational placeholder only.
+- Consent revocation immediately blocks future processing; cross-merchant access is enforced server-side (`403`/`404`); private invoice storage uses SHA-256 verification and never exposes service-role or AI keys to the browser.
+
+---
+
+# Local Setup, Demo Seeding & Deployment
+
+### Backend Setup
 ```bash
 cd backend
 python -m venv .venv
@@ -28,113 +310,40 @@ cp ../.env.example .env
 alembic upgrade head
 uvicorn app.main:app --reload
 ```
+- Local health: `http://localhost:8000/health/ready` · Swagger: `http://localhost:8000/docs`.
+- For local identity without Supabase, set `DEV_AUTH_ENABLED=true` (`APP_ENV=development` only) and `VITE_DEV_AUTH_ENABLED=true`.
+- For real AI extraction, set `AI_MODE=real`, `INVOICE_EXTRACTION_PROVIDER=openai`, `OPENAI_API_KEY`, `INVOICE_EXTRACTION_MODEL`, and optionally `INVOICE_EXTRACTION_FALLBACK_ENABLED=true`, `GEMINI_API_KEY`, `GEMINI_INVOICE_EXTRACTION_MODEL=gemini-3.8-flash`.
 
-The example disables local identity mode by default. If Supabase credentials are unavailable, explicitly set `DEV_AUTH_ENABLED=true` in the backend `.env` and `VITE_DEV_AUTH_ENABLED=true` in the frontend `.env.local`; this mode is accepted only when `APP_ENV=development` and is not password authentication. For Supabase Auth verification, set `SUPABASE_URL` to the project URL. Projects using legacy HS256 JWTs may set `SUPABASE_JWT_SECRET`; asymmetric Supabase projects are verified through the project's JWKS endpoint. `SUPABASE_SERVICE_ROLE_KEY` is backend-only and is not needed for these APIs. Never copy it into the frontend environment.
-
-The default `DATABASE_URL` is SQLite. Replace it with a PostgreSQL URL for Supabase deployment. Health check: `http://localhost:8000/health`; API docs: `http://localhost:8000/docs`.
-
-Invoice processing defaults to private local storage and mock extraction in development. Local files are kept under `INVOICE_LOCAL_STORAGE_DIR` (default `./private-invoices`) with owner-only filesystem permissions. For deployment, create a **private** Supabase Storage bucket named by `INVOICE_STORAGE_BUCKET`, set `INVOICE_STORAGE_PROVIDER=supabase`, and set server-only `SUPABASE_SERVICE_ROLE_KEY`. The backend verifies the bucket is private and proxies file access after authentication and consent checks. Never expose the service-role key in frontend environment variables.
-
-To enable real OpenAI multimodal extraction, set `INVOICE_EXTRACTION_PROVIDER=openai`, `OPENAI_API_KEY`, and `INVOICE_EXTRACTION_MODEL` to a model available to your API project that supports Responses API structured outputs and PDF/image inputs. The API key stays on the backend. Set timeout/retry controls with `INVOICE_EXTRACTION_TIMEOUT_SECONDS` and `INVOICE_EXTRACTION_RETRIES`. The provider request disables response storage. Model output remains untrusted until the merchant reviews and confirms it.
-
-## Configure the frontend
-
+### Frontend Setup
 ```bash
 cd frontend
 npm ci
 cp .env.example .env.local
 npm run dev
 ```
+- Runs at `http://localhost:5173`. Never place `SUPABASE_SERVICE_ROLE_KEY`, `OPENAI_API_KEY`, or `GEMINI_API_KEY` in `VITE_*` variables.
 
-Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` to enable real Supabase registration, login and persisted sessions. The anon key is the public client key; never use a service-role key in a `VITE_` variable. For local demo mode set `VITE_DEV_AUTH_ENABLED=true` only while backend `DEV_AUTH_ENABLED=true` and `APP_ENV=development`. Supabase email confirmation may require a verification email before the first sign-in. Vite runs at `http://localhost:5173`.
-
-## Tests, migrations and CI
-
-```bash
-cd backend
-.venv/bin/ruff check app migrations tests
-.venv/bin/pytest -q
-.venv/bin/alembic upgrade head
-```
-
-```bash
-cd frontend
-npm ci
-npm test
-npm run build
-npm run test:e2e
-npm audit --omit=dev
-```
-
-The tests cover protected APIs, merchant ownership, consent gates, event rules, invoice upload/review, deterministic insurance eligibility and premium, quote snapshots/idempotency, and simulated policy confirmation/lifecycle. Migration 0003 adds events; migration 0004 adds invoices and extraction history; migration 0005 seeds versioned illustrative products and stores decisions/quote previews; migration 0006 adds confirmations and simulated policies; migration 0007 protects append-only audit and decision history from update/delete.
-
-Pull requests run SQLite and PostgreSQL 16 migration/regression suites, Ruff, frontend build, Vitest, Playwright responsive and 8-step demo journey checks, and a production dependency audit. PostgreSQL tests require an isolated disposable `TEST_POSTGRES_URL`; CI provisions one. Playwright writes dashboard and demo-walkthrough screenshots at phone/tablet/desktop sizes and uploads them as an Actions artifact. See the [production-readiness audit](docs/PRODUCTION_READINESS.md) for commands, actual local results, CI status and remaining limits. Health endpoints: `/health/live` (process liveness), `/health/ready` (database readiness), and backward-compatible `/health`. Optional bearer-protected metrics are exposed at `/internal/metrics` only when enabled.
-
-## Synthetic Demo Seeding and Walkthrough
-
-For local development/demo only (`APP_ENV` must not be `production`), seed or inspect reproducible synthetic merchant data (`Demo Kirana Mart [DEMO]`):
-
+### Synthetic Demo Seeding & Reset
 ```bash
 cd backend
 .venv/bin/python -m app.demo_seed seed
 .venv/bin/python -m app.demo_seed status
 ```
-
-Seeding is idempotent and creates a synthetic merchant, 4 active consents, 1 `SIMULATOR` payment event (`INR 25,000`), 1 `POTENTIAL_RESTOCKING` signal, and 1 confirmed synthetic invoice (`demo-restock-invoice.pdf`). To reset a disposable local SQLite demo database without bypassing append-only triggers (`0007_append_only_history`):
-
+Reset disposable local SQLite DB:
 ```bash
 rm -f backend/suraksha.db && cd backend && .venv/bin/alembic upgrade head && .venv/bin/python -m app.demo_seed seed
 ```
 
-The **Overview** screen displays the **8-step merchant demo walkthrough** (`DEMO / SIMULATED / NON-BINDING`), guiding through: (1) login & consents, (2) simulated payment event, (3) restocking detection, (4) invoice upload & confirmation, (5) demo product discovery, (6) deterministic quote preview, (7) explicit disclaimer confirmation, and (8) simulated policy lifecycle & cancellation.
+### Verification Commands
+```bash
+cd backend && .venv/bin/ruff check app migrations tests && .venv/bin/pytest -q
+cd frontend && npm test -- --reporter=dot && npm run build && npm run test:e2e && npm audit --omit=dev
+```
 
-## Staging Preflight and Smoke Checks
-
-See `.env.staging.example` for safe staging placeholders and [the production-readiness runbook](docs/PRODUCTION_READINESS.md) for PostgreSQL runtime role permissions, migration/rollback, backup/restore, and ingress setup:
-
+### Staging Preflight & Free Cloud Deployment
 ```bash
 cd backend
 .venv/bin/python -m app.preflight --check-db
 .venv/bin/python scripts/staging_smoke_test.py --base-url https://<staging-host>
 ```
-
-## Security and known limits
-
-- Local development identities are not authentication and are rejected unless the backend is explicitly in development mode.
-- Existing Phase 1 merchant rows are retained but remain unlinked to Supabase identities until a verified account-linking flow exists.
-- Server-side authorization is implemented; enable Supabase RLS as additional defense if clients later access tables directly.
-- SQLite migrations and tests (with `PRAGMA foreign_keys=ON` in test engines) are verified locally. This workstation's PostgreSQL service is unavailable; CI runs PostgreSQL 16 migration and integration checks. Live Supabase project connectivity remains unverified.
-- JWT verification supports asymmetric JWKS verification and legacy HS256 verification.
-- Default experimental demo rules: supplier payments categorized as inventory restock/purchase, minimum ₹5,000, at most 2 potential results in a rolling 24 hours, at least 30 minutes apart, and one potential per payment event. These are not insurer-approved underwriting or regulatory requirements.
-- Consent revocation blocks future event creation/evaluation. Previously stored synthetic events, decisions, suppressions and audit records are retained as historical records.
-- Invoice revocation blocks future processing, content reads, downloads and review actions. Stored private files and extraction history are retained; access resumes only after re-consent.
-- Default extraction mode is an explicit blank-template mock. Extraction confidence is a model signal, not certainty; AI output is untrusted until merchant confirmation.
-- Local file storage is restricted to development and tests. Production must use a private Supabase Storage bucket; production ingress should also enforce a 10 MB request-body limit.
-- No custom password storage, real payment processing, insurer-approved products, real underwriting/pricing, binding offers, checkout, real policy issuance or actual coverage are implemented. Indicative premium math and the 30-day simulated record lifetime are demo logic only.
-- Production settings require PostgreSQL, explicit HTTPS CORS origins, HTTPS Supabase configuration, and private Supabase invoice storage. Configure these values through a managed secret store; do not deploy the development `.env.example` values. API/auth throttles are process-local; public deployments need shared ingress limits, a non-owner runtime DB role, alerting, backup/restore, retention/deletion, and verified legacy merchant linking.
-
-
-## AI Core Engine and Modes (Task 010)
-
-Paytm Suraksha AI supports two explicitly distinguishable modes (see [AI Architecture](docs/AI_ARCHITECTURE.md)):
-
-- **REAL AI MODE** (`AI_MODE=real`, mandatory in `staging`/`production`): Requires `OPENAI_API_KEY` and `INVOICE_EXTRACTION_MODEL` (`INVOICE_EXTRACTION_PROVIDER=openai`). Processes invoices via OpenAI multimodal Responses API and generates structured restocking/protection explanations. Never silently falls back to mock AI; if unavailable, AI-dependent operations return `502`/`503` while account, consent, and saved history remain accessible.
-- **SIMULATED DEMO MODE** (`AI_MODE=simulated` in `development`/`test`, forbidden in `production`): Uses deterministic synthetic fixtures (`MOCK_PROVIDER`) and clearly labels all outputs `SIMULATED`.
-
-Verify AI readiness via:
-```bash
-curl -H "Authorization: Bearer <TOKEN>" http://127.0.0.1:8000/api/v1/ai/status
-```
-
-## Multi-Portal Architecture & RBAC (`suraksh(AI)`)
-
-`suraksh(AI)` ("Intelligent protection for every merchant", Team DATA NOVA) provides:
-- `/` — Public landing page (no login required)
-- `/login` & `/register` — Role-aware authentication (`MERCHANT` or `CONSUMER`; `ADMIN` registration is blocked publicly and granted only via backend `ADMIN_USER_IDS` or `user_roles`)
-- `/merchant/*` — Primary 8-stage Merchant Portal + contextual **Merchant AI Assistant** (`POST /api/v1/ai/merchant-assistant`)
-- `/consumer/*` — Separate Consumer Portal architecture (Phase 2 educational placeholder + **Consumer AI Assistant**; no personal/health/life insurance products offered)
-- `/admin/*` — RBAC-protected internal operations dashboard (metrics, AI monitoring, privacy-safe invoice statuses, append-only audit logs, safe system settings without secret exposure, AI operational summary)
-
-## Free Cloud Deployment
-
-See [Free Cloud Deployment Runbook](docs/FREE_CLOUD_DEPLOYMENT.md) for Vercel Hobby (`frontend/vercel.json`), Render Free (`render.yaml`), and Supabase Free setup instructions.
+See [Free Cloud Deployment](docs/FREE_CLOUD_DEPLOYMENT.md) and [Production Readiness](docs/PRODUCTION_READINESS.md).
