@@ -2,10 +2,10 @@ import hashlib
 import logging
 import re
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import PurePosixPath
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.core.auth import AuthenticatedUser
@@ -23,12 +23,15 @@ from app.schemas.consent import ConsentType, is_multi_provider_consent_version
 from app.schemas.invoices import (
     ExtractionAttemptRead,
     ExtractionMetadata,
+    InvoiceDeletionResult,
     InvoiceDocumentData,
     InvoiceExtractionView,
     InvoiceRead,
+    InvoiceRetentionPolicyRead,
     InvoiceStatus,
     InvoiceValidation,
     ReconciliationDifference,
+    RetentionPolicyRule,
 )
 from app.schemas.invoices import InvoiceLineItem as InvoiceItemSchema
 from app.services.consent_service import ConsentRequiredError, get_active_consent
@@ -210,6 +213,9 @@ def upload_invoice(
         file_sha256=file_hash,
         status=InvoiceStatus.UPLOADED.value,
         uploaded_at=now,
+        retention_category="unconfirmed_invoice",
+        retention_reason="Platform invoice processing and merchant review",
+        retention_review_at=now + timedelta(days=settings.invoice_retention_days_unconfirmed),
     )
     db.add(invoice)
     _audit(
@@ -250,7 +256,11 @@ def list_invoices(db: Session, merchant: Merchant, limit: int = 50) -> list[Invo
     return list(
         db.scalars(
             select(Invoice)
-            .where(Invoice.merchant_id == merchant.id)
+            .where(
+                Invoice.merchant_id == merchant.id,
+                Invoice.status != InvoiceStatus.DELETED.value,
+                Invoice.deleted_at.is_(None),
+            )
             .order_by(Invoice.uploaded_at.desc())
             .limit(limit)
         ).all()
@@ -432,6 +442,14 @@ def invoice_read(db: Session, invoice: Invoice, include_extraction: bool = True)
             and extraction.reviewed_output is not None
             else None
         ),
+        retention_category=invoice.retention_category,
+        retention_reason=invoice.retention_reason,
+        retention_review_at=invoice.retention_review_at,
+        legal_hold=bool(invoice.legal_hold),
+        legal_hold_reason=invoice.legal_hold_reason,
+        legal_hold_set_at=invoice.legal_hold_set_at,
+        deleted_at=invoice.deleted_at,
+        deletion_reason=invoice.deletion_reason,
     )
 
 
@@ -762,9 +780,17 @@ def confirm_invoice(
         raise InvoiceConflictError(
             "Review is incomplete or invalid; correct required fields before confirmation"
         )
+    settings = get_settings()
+    now = datetime.now(UTC)
     invoice.status = InvoiceStatus.CONFIRMED.value
     invoice.confirmed_header = reviewed.header.model_dump(mode="json")
-    invoice.confirmed_at = datetime.now(UTC)
+    invoice.confirmed_at = now
+    invoice.retention_category = "confirmed_invoice"
+    invoice.retention_reason = (
+        "Confirmed invoice supporting merchant intelligence and illustrative quote audit"
+    )
+    if not invoice.legal_hold:
+        invoice.retention_review_at = now + timedelta(days=settings.invoice_retention_days_confirmed)
     items = db.scalars(select(InvoiceItem).where(InvoiceItem.extraction_id == extraction.id)).all()
     for item in items:
         item.merchant_confirmed = True
@@ -799,6 +825,8 @@ def reject_invoice(
 
 
 def read_invoice_file(invoice: Invoice, settings=None) -> bytes:
+    if invoice.status == InvoiceStatus.DELETED.value or invoice.deleted_at is not None:
+        raise StorageError("Invoice file has been deleted")
     settings = settings or get_settings()
     storage = get_invoice_storage(settings)
     if not storage.exists(invoice.storage_path):
@@ -811,3 +839,166 @@ def read_invoice_file(invoice: Invoice, settings=None) -> bytes:
 
 def display_filename(invoice: Invoice) -> str:
     return PurePosixPath(invoice.original_filename).name
+
+
+def get_retention_policy(settings=None) -> InvoiceRetentionPolicyRead:
+    cfg = settings or get_settings()
+    return InvoiceRetentionPolicyRead(
+        private_storage_enforced=True,
+        public_urls_allowed=False,
+        used_for_model_training=False,
+        external_ai_consent_required=True,
+        gst_merchant_recordkeeping_note=(
+            "Platform retention is configurable by data category and operational purpose. "
+            "Merchants remain responsible for their own statutory GST recordkeeping; "
+            "this prototype does not hardcode a 6-year platform retention period."
+        ),
+        rules=[
+            RetentionPolicyRule(
+                category="unconfirmed_invoice",
+                retention_days=cfg.invoice_retention_days_unconfirmed,
+                purpose="Temporary private storage and AI-assisted merchant review of uploaded invoices",
+                legal_basis_note="Merchant consent and operational review lifecycle",
+            ),
+            RetentionPolicyRule(
+                category="confirmed_invoice",
+                retention_days=cfg.invoice_retention_days_confirmed,
+                purpose="Confirmed merchant purchase context and illustrative quote auditability",
+                legal_basis_note="Merchant consent and contractual/audit traceability",
+            ),
+            RetentionPolicyRule(
+                category="deleted_tombstone",
+                retention_days=cfg.invoice_retention_days_deleted_tombstone,
+                purpose="Minimal redacted deletion record and immutable audit trail without invoice contents",
+                legal_basis_note="Accountability and append-only audit preservation",
+            ),
+        ],
+    )
+
+
+def set_invoice_legal_hold(
+    db: Session,
+    user: AuthenticatedUser,
+    merchant: Merchant,
+    invoice: Invoice,
+    *,
+    legal_hold: bool,
+    reason: str | None = None,
+) -> Invoice:
+    if invoice.status == InvoiceStatus.DELETED.value or invoice.deleted_at is not None:
+        raise InvoiceConflictError("Deleted invoices cannot be placed on or released from legal hold")
+    now = datetime.now(UTC)
+    cleaned_reason = (reason or "").strip()[:255] or None
+    if legal_hold:
+        if not cleaned_reason:
+            raise InvoiceInputError("A documented reason is required to place an invoice on legal hold")
+        invoice.legal_hold = True
+        invoice.legal_hold_reason = cleaned_reason
+        invoice.legal_hold_set_at = now
+        invoice.retention_category = "legal_obligation"
+        invoice.retention_reason = f"Legal hold: {cleaned_reason}"
+    else:
+        settings = get_settings()
+        invoice.legal_hold = False
+        invoice.legal_hold_reason = None
+        invoice.legal_hold_set_at = None
+        if invoice.status == InvoiceStatus.CONFIRMED.value:
+            invoice.retention_category = "confirmed_invoice"
+            invoice.retention_reason = (
+                "Confirmed invoice supporting merchant intelligence and illustrative quote audit"
+            )
+            invoice.retention_review_at = now + timedelta(
+                days=settings.invoice_retention_days_confirmed
+            )
+        else:
+            invoice.retention_category = "unconfirmed_invoice"
+            invoice.retention_reason = "Platform invoice processing and merchant review"
+            invoice.retention_review_at = now + timedelta(
+                days=settings.invoice_retention_days_unconfirmed
+            )
+    _audit(
+        db,
+        user,
+        merchant,
+        invoice.id,
+        "invoice.legal_hold_updated",
+        {"legal_hold": invoice.legal_hold, "reason": cleaned_reason},
+    )
+    db.commit()
+    db.refresh(invoice)
+    return invoice
+
+
+def delete_invoice(
+    db: Session,
+    user: AuthenticatedUser,
+    merchant: Merchant,
+    invoice: Invoice,
+    *,
+    reason: str | None = None,
+    settings=None,
+) -> InvoiceDeletionResult:
+    settings = settings or get_settings()
+    if invoice.status == InvoiceStatus.DELETED.value or invoice.deleted_at is not None:
+        raise InvoiceConflictError("Invoice has already been deleted")
+    if invoice.legal_hold:
+        raise InvoiceConflictError(
+            "Invoice is under an active legal hold and cannot be deleted until the hold is released"
+        )
+    if invoice.status == InvoiceStatus.PROCESSING.value:
+        raise InvoiceConflictError("Invoice is currently processing and cannot be deleted")
+
+    storage = get_invoice_storage(settings)
+    storage.delete(invoice.storage_path)
+
+    items_result = db.execute(delete(InvoiceItem).where(InvoiceItem.invoice_id == invoice.id))
+    extractions_result = db.execute(
+        delete(InvoiceExtraction).where(InvoiceExtraction.invoice_id == invoice.id)
+    )
+    items_deleted = int(items_result.rowcount or 0)
+    extractions_deleted = int(extractions_result.rowcount or 0)
+
+    now = datetime.now(UTC)
+    cleaned_reason = (reason or "").strip()[:255] or "Merchant requested deletion"
+    invoice.status = InvoiceStatus.DELETED.value
+    invoice.deleted_at = now
+    invoice.deletion_reason = cleaned_reason
+    invoice.original_filename = "[DELETED]"
+    invoice.file_sha256 = hashlib.sha256(f"deleted:{invoice.id}".encode()).hexdigest()
+    invoice.reviewed_header = None
+    invoice.confirmed_header = None
+    invoice.rejection_reason = None
+    invoice.retention_category = "deleted_tombstone"
+    invoice.retention_reason = f"Redacted deletion tombstone: {cleaned_reason}"[:255]
+    invoice.retention_review_at = now + timedelta(
+        days=settings.invoice_retention_days_deleted_tombstone
+    )
+
+    _audit(
+        db,
+        user,
+        merchant,
+        invoice.id,
+        "invoice.deleted",
+        {
+            "reason": cleaned_reason,
+            "storage_deleted": True,
+            "extractions_deleted": extractions_deleted,
+            "items_deleted": items_deleted,
+            "audit_logs_preserved": True,
+        },
+    )
+    db.commit()
+    return InvoiceDeletionResult(
+        invoice_id=invoice.id,
+        status=InvoiceStatus.DELETED,
+        deleted_at=now,
+        storage_deleted=True,
+        extractions_deleted=extractions_deleted,
+        items_deleted=items_deleted,
+        audit_logs_preserved=True,
+        message=(
+            "Private invoice file and extracted data deleted. "
+            "Immutable audit logs are preserved without invoice contents."
+        ),
+    )

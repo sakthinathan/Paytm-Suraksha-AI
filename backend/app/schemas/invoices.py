@@ -32,6 +32,7 @@ class InvoiceStatus(StrEnum):
     CONFIRMED = "CONFIRMED"
     FAILED = "FAILED"
     REJECTED = "REJECTED"
+    DELETED = "DELETED"
 
 
 class PurchaseCategory(StrEnum):
@@ -193,6 +194,54 @@ class InvoiceRead(BaseModel):
     extraction_history: list[InvoiceExtractionView] = Field(default_factory=list)
     extraction_attempts: list[ExtractionAttemptRead] = Field(default_factory=list)
     confirmed_data: InvoiceDocumentData | None = None
+    retention_category: str = "unconfirmed_invoice"
+    retention_reason: str = "Platform invoice processing and merchant review"
+    retention_review_at: datetime | None = None
+    legal_hold: bool = False
+    legal_hold_reason: str | None = None
+    legal_hold_set_at: datetime | None = None
+    deleted_at: datetime | None = None
+    deletion_reason: str | None = None
+
+
+class InvoiceLegalHoldInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    legal_hold: bool
+    reason: str | None = Field(default=None, max_length=255)
+
+
+class InvoiceDeletionInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str | None = Field(default=None, max_length=255)
+
+
+class InvoiceDeletionResult(BaseModel):
+    invoice_id: uuid.UUID
+    status: InvoiceStatus
+    deleted_at: datetime
+    storage_deleted: bool
+    extractions_deleted: int
+    items_deleted: int
+    audit_logs_preserved: bool = True
+    message: str
+
+
+class RetentionPolicyRule(BaseModel):
+    category: str
+    retention_days: int
+    purpose: str
+    legal_basis_note: str
+
+
+class InvoiceRetentionPolicyRead(BaseModel):
+    private_storage_enforced: bool = True
+    public_urls_allowed: bool = False
+    used_for_model_training: bool = False
+    external_ai_consent_required: bool = True
+    gst_merchant_recordkeeping_note: str
+    rules: list[RetentionPolicyRule]
 
 
 class ReviewInvoiceInput(InvoiceDocumentData):

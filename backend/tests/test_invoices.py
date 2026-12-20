@@ -617,3 +617,124 @@ def test_review_recalculates_validation_and_blocks_invalid_confirmation(invoice_
     assert fetched.status_code == 200
     assert fetched.json()["status"] == "CONFIRMED"
     assert fetched.json()["confirmed_data"]["header"]["currency"] == "INR"
+
+
+def test_retention_policy_legal_hold_and_authorized_deletion(invoice_api) -> None:
+    from pathlib import Path
+
+    client, factory, settings = invoice_api
+    storage_dir = Path(settings.invoice_local_storage_dir)
+    owner_uid = uuid.uuid4()
+    other_uid = uuid.uuid4()
+    merchant(client, owner_uid, "71")
+    merchant(client, other_uid, "72")
+    invoice_consent(client, owner_uid)
+    invoice_consent(client, other_uid)
+
+    policy_res = client.get("/api/v1/invoices/retention-policy", headers=headers(owner_uid))
+    assert policy_res.status_code == 200
+    policy = policy_res.json()
+    assert policy["private_storage_enforced"] is True
+    assert policy["public_urls_allowed"] is False
+    assert policy["used_for_model_training"] is False
+    assert policy["external_ai_consent_required"] is True
+    assert all(rule["retention_days"] < 6 * 365 for rule in policy["rules"])
+
+    raw_pdf = pdf_bytes()
+    up = upload(client, owner_uid, "privacy-test.pdf", raw_pdf)
+    assert up.status_code == 201
+    invoice_id = up.json()["invoice"]["invoice_id"]
+    assert up.json()["invoice"]["retention_category"] == "unconfirmed_invoice"
+    assert up.json()["invoice"]["retention_review_at"] is not None
+
+    # Cross-merchant isolation on download, legal hold, and deletion
+    assert (
+        client.get(f"/api/v1/invoices/{invoice_id}/file", headers=headers(other_uid)).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            f"/api/v1/invoices/{invoice_id}/legal-hold",
+            headers=headers(other_uid),
+            json={"legal_hold": True, "reason": "Unauthorized"},
+        ).status_code
+        == 404
+    )
+    assert (
+        client.delete(f"/api/v1/invoices/{invoice_id}", headers=headers(other_uid)).status_code
+        == 404
+    )
+
+    # Process invoice so extractions and items exist
+    assert (
+        client.post(
+            f"/api/v1/invoices/{invoice_id}/process",
+            headers={**headers(owner_uid), "Idempotency-Key": "proc-privacy"},
+        ).status_code
+        == 200
+    )
+
+    # Legal hold blocks deletion
+    hold_res = client.post(
+        f"/api/v1/invoices/{invoice_id}/legal-hold",
+        headers=headers(owner_uid),
+        json={"legal_hold": True, "reason": "Tax dispute review"},
+    )
+    assert hold_res.status_code == 200
+    assert hold_res.json()["legal_hold"] is True
+    assert hold_res.json()["retention_category"] == "legal_obligation"
+
+    blocked_del = client.delete(f"/api/v1/invoices/{invoice_id}", headers=headers(owner_uid))
+    assert blocked_del.status_code == 409
+
+    # Release legal hold and delete
+    release_res = client.post(
+        f"/api/v1/invoices/{invoice_id}/legal-hold",
+        headers=headers(owner_uid),
+        json={"legal_hold": False},
+    )
+    assert release_res.status_code == 200
+    assert release_res.json()["legal_hold"] is False
+
+    stored_files = list(storage_dir.rglob("*.pdf"))
+    assert len(stored_files) == 1
+
+    del_res = client.delete(f"/api/v1/invoices/{invoice_id}", headers=headers(owner_uid))
+    assert del_res.status_code == 200
+    del_body = del_res.json()
+    assert del_body["status"] == "DELETED"
+    assert del_body["storage_deleted"] is True
+    assert del_body["extractions_deleted"] >= 1
+    assert del_body["audit_logs_preserved"] is True
+
+    # Storage file is deleted and invoice is excluded from list & file download
+    assert list(storage_dir.rglob("*.pdf")) == []
+    listed = client.get("/api/v1/invoices", headers=headers(owner_uid)).json()
+    assert all(row["invoice_id"] != invoice_id for row in listed)
+    assert (
+        client.get(f"/api/v1/invoices/{invoice_id}/file", headers=headers(owner_uid)).status_code
+        == 503
+    )
+
+    # Immutable audit log preserves deletion event without retaining invoice contents
+    db = factory()
+    try:
+        from app.models import AuditLog
+
+        logs = db.scalars(
+            select(AuditLog).where(
+                AuditLog.entity_id == uuid.UUID(invoice_id),
+                AuditLog.action == "invoice.deleted",
+            )
+        ).all()
+        assert len(logs) == 1
+        assert logs[0].details["storage_deleted"] is True
+        assert "privacy-test.pdf" not in str(logs[0].details)
+    finally:
+        db.close()
+
+    # Re-uploading same file after deletion succeeds as a fresh invoice
+    reup = upload(client, owner_uid, "privacy-test.pdf", raw_pdf)
+    assert reup.status_code == 201
+    assert reup.json()["duplicate"] is False
+    assert reup.json()["invoice"]["invoice_id"] != invoice_id

@@ -2,11 +2,11 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { InvoiceDetail, InvoiceHistory, InvoiceUploader } from './InvoiceTools'
 import type { Invoice, InvoiceData } from '../types/merchant'
-import { confirmInvoice, getInvoices, processInvoice, rejectInvoice, reviewInvoice, uploadInvoice } from '../services/api'
+import { confirmInvoice, deleteInvoice, getInvoices, processInvoice, rejectInvoice, reviewInvoice, uploadInvoice } from '../services/api'
 
 vi.mock('../services/api', () => ({
   ApiError: class ApiError extends Error { constructor(message: string, readonly status: number) { super(message) } },
-  confirmInvoice: vi.fn(), downloadInvoiceFile: vi.fn(), getAIStatus: vi.fn(async () => ({ mode: 'simulated', provider: 'MOCK_PROVIDER', model: 'simulated-demo-v1', available: true, status_label: 'SIMULATED_DEMO', reason: 'Simulated demo mode', is_simulated: true, last_success_at: null, last_error_at: null, last_error: null })), getInvoices: vi.fn(), processInvoice: vi.fn(), rejectInvoice: vi.fn(), reviewInvoice: vi.fn(), uploadInvoice: vi.fn(),
+  confirmInvoice: vi.fn(), deleteInvoice: vi.fn(), downloadInvoiceFile: vi.fn(), getAIStatus: vi.fn(async () => ({ mode: 'simulated', provider: 'MOCK_PROVIDER', model: 'simulated-demo-v1', available: true, status_label: 'SIMULATED_DEMO', reason: 'Simulated demo mode', is_simulated: true, last_success_at: null, last_error_at: null, last_error: null })), getInvoices: vi.fn(), processInvoice: vi.fn(), rejectInvoice: vi.fn(), reviewInvoice: vi.fn(), uploadInvoice: vi.fn(),
 }))
 const data: InvoiceData = {
   header: { supplier_name: null, supplier_gstin: null, invoice_number: null, invoice_date: null, merchant_name: null, merchant_gstin: null, currency: null, subtotal: null, taxable_amount: null, cgst: null, sgst: null, igst: null, other_charges: null, total_amount: null, purchase_category: null },
@@ -16,7 +16,7 @@ const base: Invoice = {
   invoice_id: 'invoice-1', merchant_id: 'merchant-1', original_filename: 'bill.pdf', content_type: 'application/pdf', file_size: 123, file_sha256: 'abc', status: 'REVIEW_REQUIRED', uploaded_at: '2026-01-01T00:00:00Z', processed_at: '2026-01-01T00:00:00Z', confirmed_at: null, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z', extraction_history: [], confirmed_data: null,
   extraction: { extraction_id: 'extract-1', extraction_version: 1, provider: 'MOCK_PROVIDER', model: 'empty-review-template-v1', raw_structured_output: data, reviewed_output: null, metadata: { provider: 'MOCK_PROVIDER', model: 'empty-review-template-v1', extraction_status: 'COMPLETED', overall_confidence: null, field_confidence: {}, warnings: ['Mock mode does not read document contents.'], extracted_at: '2026-01-01T00:00:00Z' }, validation: { status: 'REVIEW_REQUIRED', errors: [], warnings: ['INVOICE_DATE_MISSING_REVIEW_REQUIRED'], differences: [] }, created_at: '2026-01-01T00:00:00Z' },
 }
-const mocks = { confirmInvoice: vi.mocked(confirmInvoice), getInvoices: vi.mocked(getInvoices), processInvoice: vi.mocked(processInvoice), rejectInvoice: vi.mocked(rejectInvoice), reviewInvoice: vi.mocked(reviewInvoice), uploadInvoice: vi.mocked(uploadInvoice) }
+const mocks = { confirmInvoice: vi.mocked(confirmInvoice), deleteInvoice: vi.mocked(deleteInvoice), getInvoices: vi.mocked(getInvoices), processInvoice: vi.mocked(processInvoice), rejectInvoice: vi.mocked(rejectInvoice), reviewInvoice: vi.mocked(reviewInvoice), uploadInvoice: vi.mocked(uploadInvoice) }
 
 describe('invoice workflow UI', () => {
   beforeEach(() => vi.clearAllMocks())
@@ -156,5 +156,26 @@ describe('invoice workflow UI', () => {
     render(<InvoiceDetail token="token" invoice={failedInvoice} onChange={vi.fn()} onManageConsent={vi.fn()}/>)
     expect(screen.getByText('AI extraction could not be completed. Your original invoice is safely retained. You can retry or review manually.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Retry extraction' })).toBeTruthy()
+  })
+  it('blocks deletion when legal hold is active and deletes invoice & extracted data otherwise', async () => {
+    const heldInvoice: Invoice = { ...base, legal_hold: true, legal_hold_reason: 'Audit hold', retention_category: 'legal_obligation' }
+    const { rerender } = render(<InvoiceDetail token="token" invoice={heldInvoice} onChange={vi.fn()} onManageConsent={vi.fn()}/>)
+    expect((screen.getByRole('button', { name: 'Protected by legal hold' }) as HTMLButtonElement).disabled).toBe(true)
+
+    mocks.deleteInvoice.mockResolvedValueOnce({
+      invoice_id: 'invoice-1',
+      status: 'DELETED',
+      deleted_at: '2026-01-02T00:00:00Z',
+      storage_deleted: true,
+      extractions_deleted: 1,
+      items_deleted: 0,
+      audit_logs_preserved: true,
+      message: 'Private invoice file and extracted data deleted. Immutable audit logs are preserved without invoice contents.',
+    })
+    const onChange = vi.fn()
+    rerender(<InvoiceDetail token="token" invoice={base} onChange={onChange} onManageConsent={vi.fn()}/>)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete invoice & data' }))
+    await waitFor(() => expect(mocks.deleteInvoice).toHaveBeenCalledWith('token', 'invoice-1', 'Merchant requested deletion'))
+    expect(onChange).toHaveBeenCalled()
   })
 })
