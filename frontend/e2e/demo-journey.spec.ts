@@ -422,7 +422,7 @@ test('complete 8-step end-to-end merchant demo journey', async ({ page }, testIn
 
   // Return to Overview and verify 8 of 8 stages completed + Merchant AI Assistant + responsive layout
   await navigateTo(page, testInfo, 'Merchant AI Assistant')
-  await page.getByRole('button', { name: /Summarize my recent invoices/i }).click()
+  await page.getByRole('button', { name: /What types of insurance might suit my shop\?/i }).click()
   await expect(page.getByText(/Your confirmed invoice and restocking signal qualify/i)).toBeVisible()
   if (testInfo.project.name === 'desktop') {
     await page.screenshot({ path: '../docs/screenshots/suraksh-merchant-assistant-desktop.png', fullPage: true })
