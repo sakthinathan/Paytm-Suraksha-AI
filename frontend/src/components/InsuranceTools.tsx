@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
-import { ApiError, dismissInsuranceQuote, explainProtectionWithAI, getInsuranceProducts, getInsuranceQuotes, getInsuranceSignals, getInvoice, getInvoices, previewInsuranceQuote, saveInsuranceQuote } from '../services/api'
-import type { InsuranceProduct, Invoice, ProtectionAIExplanation, QuotePreview, RestockingSignal } from '../types/merchant'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ApiError, dismissInsuranceQuote, evaluateInsuranceEligibility, explainProtectionWithAI, getInsuranceProducts, getInsuranceQuotes, getInsuranceSignals, getInvoice, getInvoices, previewInsuranceQuote, saveInsuranceQuote } from '../services/api'
+import type { EligibilityDecision, InsuranceProduct, Invoice, ProtectionAIExplanation, QuotePreview, RestockingSignal } from '../types/merchant'
 import { SimulationWorkspace } from './SimulationWorkspace'
 
 type Props = { token: string; onManageConsent: () => void }
@@ -21,6 +21,9 @@ export function InsuranceWorkspace({ token, onManageConsent }: Props) {
   const [invoiceId, setInvoiceId] = useState('')
   const [signalId, setSignalId] = useState('')
   const [sumInsured, setSumInsured] = useState('')
+  const [eligibilityDecision, setEligibilityDecision] = useState<EligibilityDecision | null>(null)
+  const [inputsOpen, setInputsOpen] = useState(false)
+  const [inputsLoading, setInputsLoading] = useState(false)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -32,16 +35,66 @@ export function InsuranceWorkspace({ token, onManageConsent }: Props) {
     return () => { mounted = false }
   }, [token])
 
+  const loadEligibilityInputs = useCallback(async (product: InsuranceProduct) => {
+    setInputsLoading(true)
+    setError('')
+    try {
+      const allInvoices = await getInvoices(token)
+      const confirmed = allInvoices.filter(item => item.status === 'CONFIRMED')
+      setInvoices(confirmed)
+      if (isSignalRequired(product)) {
+        setSignals(await getInsuranceSignals(token))
+      } else {
+        setSignals([])
+      }
+    } catch (reason) {
+      setError(message(reason))
+    } finally {
+      setInputsLoading(false)
+    }
+  }, [token])
+
   async function openQuoteForm(product: InsuranceProduct) {
-    setSelected(product); setActiveQuote(null); setError(''); setInvoiceDetail(null); setInvoiceId(''); setSignalId('')
+    setSelected(product); setActiveQuote(null); setEligibilityDecision(null); setError(''); setInvoiceDetail(null); setInvoiceId(''); setSignalId('')
     previewIdempotencyKey.current = null
     setSumInsured(product.sum_insured_min)
-    setBusy(true)
+    setInputsOpen(true)
+    await loadEligibilityInputs(product)
+  }
+
+  function validateInputs(): string | null {
+    if (!selected) return 'Choose a demo product first.'
+    if (!invoiceId) return 'Select a confirmed purchase invoice first.'
+    const amount = Number(sumInsured)
+    const min = Number(selected.sum_insured_min)
+    const max = Number(selected.sum_insured_max)
+    if (!Number.isFinite(amount) || amount < min || amount > max) {
+      return `Requested sum insured must be between ${money(min)} and ${money(max)}.`
+    }
+    if (isSignalRequired(selected) && !signalId) {
+      return 'Select a qualifying restocking signal before continuing.'
+    }
+    return null
+  }
+
+  async function evaluateOnly() {
+    if (!selected) return
+    const validationErr = validateInputs()
+    if (validationErr) { setError(validationErr); return }
+    setBusy(true); setError(''); setEligibilityDecision(null)
     try {
-      const choices = (await getInvoices(token)).filter(item => item.status === 'CONFIRMED')
-      setInvoices(choices)
-      if (isSignalRequired(product)) setSignals(await getInsuranceSignals(token))
-    } catch (reason) { setError(message(reason)) } finally { setBusy(false) }
+      const decision = await evaluateInsuranceEligibility(token, {
+        product_id: selected.product_id,
+        invoice_id: invoiceId,
+        sum_insured: sumInsured || '0',
+        risk_event_id: signalId || null,
+      })
+      setEligibilityDecision(decision)
+    } catch (reason) {
+      setError(message(reason))
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function selectInvoice(id: string) {
@@ -59,7 +112,9 @@ export function InsuranceWorkspace({ token, onManageConsent }: Props) {
   }
 
   async function createPreview() {
-    if (!selected || !invoiceId) return
+    if (!selected) return
+    const validationErr = validateInputs()
+    if (validationErr) { setError(validationErr); return }
     setBusy(true); setError('')
     try {
       if (previewIdempotencyKey.current === null) previewIdempotencyKey.current = crypto.randomUUID()
@@ -105,17 +160,51 @@ export function InsuranceWorkspace({ token, onManageConsent }: Props) {
       </article>)}</div>}
     </>}
     {view === 'catalogue' && selected && !activeQuote && <section className="insurance-detail-card">
-      <button className="text-button" onClick={() => setSelected(null)}>← Product catalogue</button><span className="insurance-demo-pill">DEMO PRODUCT · VERSION {selected.version}</span><h2>{selected.name}</h2><p>{selected.description}</p><h3>Illustrative coverage</h3><p>{selected.coverage_description}</p><h3>Covered demo risks</h3><ul>{selected.covered_risks.map(item => <li key={item}>{item}</li>)}</ul><h3>Exclusions</h3><ul>{selected.exclusions.map(item => <li key={item}>{item}</li>)}</ul><div className="insurance-product-facts"><span>Sum insured range</span><b>{money(selected.sum_insured_min)} – {money(selected.sum_insured_max)}</b><span>Illustrative deductible</span><b>{money(selected.deductible)}</b><span>Eligibility rule</span><b>{String(selected.eligibility_configuration.requires_restocking_signal === true ? 'Confirmed invoice and restocking signal required' : 'Confirmed invoice required')}</b></div><p className="insurance-disclaimer">These terms are illustrative demo content only. No insurer has approved them. This screen does not create insurance or guarantee eligibility.</p><button className="primary-button" onClick={() => void openQuoteForm(selected)}>Check eligibility and preview quote</button>
+      <button className="text-button" onClick={() => { setSelected(null); setInputsOpen(false); setEligibilityDecision(null) }}>← Product catalogue</button><span className="insurance-demo-pill">DEMO PRODUCT · VERSION {selected.version}</span><h2>{selected.name}</h2><p>{selected.description}</p><h3>Illustrative coverage</h3><p>{selected.coverage_description}</p><h3>Covered demo risks</h3><ul>{selected.covered_risks.map(item => <li key={item}>{item}</li>)}</ul><h3>Exclusions</h3><ul>{selected.exclusions.map(item => <li key={item}>{item}</li>)}</ul><div className="insurance-product-facts"><span>Sum insured range</span><b>{money(selected.sum_insured_min)} – {money(selected.sum_insured_max)}</b><span>Illustrative deductible</span><b>{money(selected.deductible)}</b><span>Eligibility rule</span><b>{String(selected.eligibility_configuration.requires_restocking_signal === true ? 'Confirmed invoice and restocking signal required' : 'Confirmed invoice required')}</b></div><p className="insurance-disclaimer">These terms are illustrative demo content only. No insurer has approved them. This screen does not create insurance or guarantee eligibility.</p><button className="primary-button" onClick={() => void openQuoteForm(selected)}>Check eligibility and preview quote</button>
     </section>}
-    {view === 'catalogue' && selected && !activeQuote && (invoices.length > 0 || busy) && <section className="insurance-detail-card insurance-quote-form">
-      <h3>Eligibility inputs</h3><label>Confirmed purchase invoice<select aria-label="Confirmed purchase invoice" value={invoiceId} onChange={event => void selectInvoice(event.target.value)}><option value="">Choose a confirmed invoice</option>{invoices.map(invoice => <option key={invoice.invoice_id} value={invoice.invoice_id}>{invoice.original_filename} · {new Date(invoice.confirmed_at ?? invoice.uploaded_at).toLocaleDateString()}</option>)}</select></label>
-      {invoiceDetail?.confirmed_data?.header.total_amount && <p className="insurance-amount-note">Confirmed invoice total: {money(invoiceDetail.confirmed_data.header.total_amount)} {invoiceDetail.confirmed_data.header.currency}</p>}
-      <label>Requested sum insured (INR)<input aria-label="Requested sum insured (INR)" type="number" min={selected.sum_insured_min} max={selected.sum_insured_max} step="0.01" value={sumInsured} onChange={event => { setSumInsured(event.target.value); previewIdempotencyKey.current = null }}/></label>
-      {isSignalRequired(selected) && <label>Qualifying restocking signal<select aria-label="Qualifying restocking signal" value={signalId} onChange={event => { setSignalId(event.target.value); previewIdempotencyKey.current = null }}><option value="">Choose a signal</option>{signals.map(signal => <option key={signal.risk_event_id} value={signal.risk_event_id}>{signal.category.replace(/_/g, ' ')} · {money(signal.amount)} · {new Date(signal.event_time).toLocaleDateString()}</option>)}</select></label>}
-      <button className="primary-button" disabled={busy || !invoiceId} onClick={() => void createPreview()}>{busy ? 'Calculating…' : 'Preview illustrative quote'}</button>
-      <p className="insurance-disclaimer">Eligibility and premium use versioned deterministic demo rules. A preview is not an insurance offer and does not activate cover.</p>
+    {view === 'catalogue' && selected && !activeQuote && inputsOpen && <section className="insurance-detail-card insurance-quote-form">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+        <h3>Eligibility inputs</h3>
+        <button type="button" className="outline-button" disabled={inputsLoading} onClick={() => void loadEligibilityInputs(selected)}>
+          {inputsLoading ? 'Refreshing…' : 'Refresh invoices & signals'}
+        </button>
+      </div>
+      {inputsLoading ? <div className="muted-state" role="status">Loading confirmed invoices and restocking signals…</div> : <>
+        {invoices.length === 0 ? (
+          <div className="invoice-warning" role="status">
+            No confirmed invoices available. Please review and confirm an invoice first.
+          </div>
+        ) : (
+          <label>Confirmed purchase invoice<select aria-label="Confirmed purchase invoice" value={invoiceId} onChange={event => void selectInvoice(event.target.value)}><option value="">Choose a confirmed invoice</option>{invoices.map(invoice => <option key={invoice.invoice_id} value={invoice.invoice_id}>{invoice.original_filename} · {new Date(invoice.confirmed_at ?? invoice.uploaded_at).toLocaleDateString()}</option>)}</select></label>
+        )}
+        {invoiceDetail?.confirmed_data?.header.total_amount && <p className="insurance-amount-note">Confirmed invoice total: {money(invoiceDetail.confirmed_data.header.total_amount)} {invoiceDetail.confirmed_data.header.currency}</p>}
+        <label>Requested sum insured (INR)<input aria-label="Requested sum insured (INR)" type="number" min={selected.sum_insured_min} max={selected.sum_insured_max} step="0.01" value={sumInsured} onChange={event => { setSumInsured(event.target.value); previewIdempotencyKey.current = null }}/></label>
+        {isSignalRequired(selected) && (
+          signals.length === 0 ? (
+            <div className="invoice-warning" role="status">
+              No qualifying restocking signal available. Simulate an eligible supplier payment (INR, inventory_restock or inventory_purchase) in Event simulator first.
+            </div>
+          ) : (
+            <label>Qualifying restocking signal<select aria-label="Qualifying restocking signal" value={signalId} onChange={event => { setSignalId(event.target.value); previewIdempotencyKey.current = null }}><option value="">Choose a signal</option>{signals.map(signal => <option key={signal.risk_event_id} value={signal.risk_event_id}>{signal.category.replace(/_/g, ' ')} · {money(signal.amount)} · {new Date(signal.event_time).toLocaleDateString()}</option>)}</select></label>
+          )
+        )}
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <button type="button" className="outline-button" disabled={busy || !invoiceId} onClick={() => void evaluateOnly()}>{busy ? 'Evaluating…' : 'Evaluate eligibility'}</button>
+          <button type="button" className="primary-button" disabled={busy || !invoiceId} onClick={() => void createPreview()}>{busy ? 'Calculating…' : 'Preview illustrative quote'}</button>
+        </div>
+        {eligibilityDecision && (
+          <div className="invoice-source-note" role="status">
+            <b>Eligibility result: {eligibilityDecision.status}</b>
+            {eligibilityDecision.reasons.length > 0 ? (
+              <ul>{eligibilityDecision.reasons.map(r => <li key={r.code}>{r.message}</li>)}</ul>
+            ) : (
+              <p>All configured demo rules passed for this invoice and restocking signal.</p>
+            )}
+          </div>
+        )}
+        <p className="insurance-disclaimer">Eligibility and premium use versioned deterministic demo rules. A preview is not an insurance offer and does not activate cover.</p>
+      </>}
     </section>}
-    {view === 'catalogue' && selected && !activeQuote && !busy && invoices.length === 0 && !error && <div className="muted-state">No confirmed invoice is available. Upload, review and confirm a purchase invoice before previewing eligibility.</div>}
     {activeQuote && <QuoteCard token={token} quote={activeQuote} busy={busy} onSave={() => void updateStatus('save')} onDismiss={() => void updateStatus('dismiss')} onBack={() => { setActiveQuote(null); setView('quotes'); void openHistory() }} onContinue={() => { setSimulationQuoteId(activeQuote.quote_id); setView('policies'); setActiveQuote(null) }}/>}
     {view === 'quotes' && !activeQuote && <section className="insurance-detail-card"><h2>Quote preview history</h2>{loading ? <div className="muted-state" role="status">Loading quote previews…</div> : quotes.length === 0 ? <div className="muted-state">No quote previews saved yet.</div> : <div className="insurance-quote-list">{quotes.map(quote => <button className="insurance-quote-row" key={quote.quote_id} onClick={() => setActiveQuote(quote)}><span><b>{String(quote.product.name)}</b><small>{new Date(quote.created_at).toLocaleString()}</small></span><strong>{quote.premium ? money(quote.premium.final_indicative_premium) : 'Eligibility review'}</strong><span className={`insurance-quote-status ${quote.status.toLowerCase()}`}>{quote.status}</span></button>)}</div>}</section>}
     {view === 'policies' && <SimulationWorkspace token={token} initialQuoteId={simulationQuoteId} onManageConsent={onManageConsent}/>}

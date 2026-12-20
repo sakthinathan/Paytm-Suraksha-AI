@@ -1021,3 +1021,153 @@ def test_test_engine_enforces_foreign_keys(insurance_api):
             assert db.execute(text("PRAGMA foreign_keys")).scalar_one() == 1
     finally:
         db.close()
+
+
+def test_unconfirmed_invoices_excluded_from_eligibility_and_quotes(insurance_api):
+    client, factory = insurance_api
+    user_id = uuid.uuid4()
+    merchant_id = create_merchant(client, user_id)
+    grant_quote_consents(client, user_id)
+
+    for status in ("UPLOADED", "REVIEW_REQUIRED"):
+        invoice_id = seed_invoice(factory, merchant_id, status=status)
+        payload = request_payload(invoice_id, PRODUCT_ID, "10000.00")
+        eval_res = client.post(
+            "/api/v1/insurance/eligibility/evaluate",
+            headers={**auth_headers(user_id), "Idempotency-Key": f"eval-{status}"},
+            json=payload,
+        )
+        assert eval_res.status_code == 200, eval_res.text
+        assert eval_res.json()["status"] == "NOT_ELIGIBLE"
+        assert any(
+            r.get("code") == "INVOICE_NOT_CONFIRMED"
+            for r in eval_res.json()["reasons"]
+        )
+
+        quote_res = client.post(
+            "/api/v1/insurance/quotes/preview",
+            headers={**auth_headers(user_id), "Idempotency-Key": f"quote-{status}"},
+            json=payload,
+        )
+        assert quote_res.status_code == 201
+        assert quote_res.json()["eligibility"]["status"] == "NOT_ELIGIBLE"
+        assert quote_res.json()["premium"] is None
+
+
+def test_signals_and_eligibility_require_qualifying_restocking_event(insurance_api):
+    client, factory = insurance_api
+    user_id = uuid.uuid4()
+    merchant_id = create_merchant(client, user_id)
+    grant_quote_consents(client, user_id)
+    grant(client, user_id, "payment_event_processing")
+    grant(client, user_id, "restocking_detection")
+    invoice_id = seed_invoice(factory, merchant_id, status="CONFIRMED")
+
+    qualifying_event_id, qualifying_risk_id = uuid.uuid4(), uuid.uuid4()
+    non_qualifying_event_id, non_qualifying_risk_id = uuid.uuid4(), uuid.uuid4()
+    db = factory()
+    db.add_all(
+        [
+            PaymentEvent(
+                id=qualifying_event_id,
+                merchant_id=merchant_id,
+                event_type="supplier_payment",
+                amount=Decimal("15000.00"),
+                currency="INR",
+                category="inventory_restock",
+                merchant_reference="demo-qualifying",
+                event_time=datetime.now(UTC),
+                source="SIMULATOR",
+                description=None,
+                idempotency_key="qualifying-event-key",
+                event_fingerprint=uuid.uuid4().hex,
+            ),
+            RiskEvent(
+                id=qualifying_risk_id,
+                merchant_id=merchant_id,
+                payment_event_id=qualifying_event_id,
+                decision="POTENTIAL_RESTOCKING",
+                eligible=True,
+                reason_codes=["DEMO_RULE_MATCH"],
+                suppression_reason=None,
+                rule_version="demo-v1",
+                rule_configuration={"demo": True},
+                evaluated_at=datetime.now(UTC),
+            ),
+            PaymentEvent(
+                id=non_qualifying_event_id,
+                merchant_id=merchant_id,
+                event_type="customer_payment",
+                amount=Decimal("15000.00"),
+                currency="INR",
+                category="utilities",
+                merchant_reference="demo-non-qualifying",
+                event_time=datetime.now(UTC),
+                source="SIMULATOR",
+                description=None,
+                idempotency_key="non-qualifying-event-key",
+                event_fingerprint=uuid.uuid4().hex,
+            ),
+            RiskEvent(
+                id=non_qualifying_risk_id,
+                merchant_id=merchant_id,
+                payment_event_id=non_qualifying_event_id,
+                decision="SUPPRESSED",
+                eligible=False,
+                reason_codes=["NON_QUALIFYING"],
+                suppression_reason="NOT_SUPPLIER_PAYMENT",
+                rule_version="demo-v1",
+                rule_configuration={"demo": True},
+                evaluated_at=datetime.now(UTC),
+            ),
+        ]
+    )
+    db.commit()
+    db.close()
+
+    signals_res = client.get("/api/v1/insurance/signals", headers=auth_headers(user_id))
+    assert signals_res.status_code == 200, signals_res.text
+    signal_ids = [item["risk_event_id"] for item in signals_res.json()]
+    assert str(qualifying_risk_id) in signal_ids
+    assert str(non_qualifying_risk_id) not in signal_ids
+
+    missing_signal_eval = client.post(
+        "/api/v1/insurance/eligibility/evaluate",
+        headers={**auth_headers(user_id), "Idempotency-Key": "eval-missing-sig"},
+        json=request_payload(invoice_id, TRANSIT_PRODUCT_ID, "10000.00", None),
+    )
+    assert missing_signal_eval.status_code == 200
+    assert missing_signal_eval.json()["status"] == "NEEDS_REVIEW"
+
+    bad_signal_eval = client.post(
+        "/api/v1/insurance/eligibility/evaluate",
+        headers={**auth_headers(user_id), "Idempotency-Key": "eval-bad-sig"},
+        json=request_payload(invoice_id, TRANSIT_PRODUCT_ID, "10000.00", non_qualifying_risk_id),
+    )
+    assert bad_signal_eval.status_code == 200
+    assert bad_signal_eval.json()["status"] in ("NOT_ELIGIBLE", "NEEDS_REVIEW")
+
+    bad_signal_quote = client.post(
+        "/api/v1/insurance/quotes/preview",
+        headers={**auth_headers(user_id), "Idempotency-Key": "quote-bad-sig"},
+        json=request_payload(invoice_id, TRANSIT_PRODUCT_ID, "10000.00", non_qualifying_risk_id),
+    )
+    assert bad_signal_quote.status_code == 201
+    assert bad_signal_quote.json()["eligibility"]["status"] in ("NOT_ELIGIBLE", "NEEDS_REVIEW")
+    assert bad_signal_quote.json()["premium"] is None
+
+    ok_eval = client.post(
+        "/api/v1/insurance/eligibility/evaluate",
+        headers={**auth_headers(user_id), "Idempotency-Key": "eval-ok-sig"},
+        json=request_payload(invoice_id, TRANSIT_PRODUCT_ID, "10000.00", qualifying_risk_id),
+    )
+    assert ok_eval.status_code == 200, ok_eval.text
+    assert ok_eval.json()["status"] == "ELIGIBLE"
+
+    ok_quote = client.post(
+        "/api/v1/insurance/quotes/preview",
+        headers={**auth_headers(user_id), "Idempotency-Key": "quote-ok-sig"},
+        json=request_payload(invoice_id, TRANSIT_PRODUCT_ID, "10000.00", qualifying_risk_id),
+    )
+    assert ok_quote.status_code == 201, ok_quote.text
+    assert ok_quote.json()["eligibility"]["status"] == "ELIGIBLE"
