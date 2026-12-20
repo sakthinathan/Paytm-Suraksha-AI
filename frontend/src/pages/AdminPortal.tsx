@@ -17,6 +17,7 @@ import {
   generateAdminAISummary,
   getAdminAIEvaluation,
   getAdminAIMonitoring,
+  getAdminFeedbackSummary,
   getAdminAuditLogs,
   getAdminCatalogue,
   getAdminConsumers,
@@ -30,6 +31,7 @@ import type { AuthSession } from '../services/auth'
 import type {
   AIEvaluationReport,
   AdminAIMonitoring,
+  AdminFeedbackSummary,
   AdminAISummary,
   AdminAuditRow,
   AdminCatalogueRow,
@@ -88,6 +90,7 @@ export function AdminPortal({
   const [aiSummary, setAiSummary] = useState<AdminAISummary | null>(null)
   const [aiEval, setAiEval] = useState<AIEvaluationReport | null>(null)
   const [evalBusy, setEvalBusy] = useState(false)
+  const [feedbackSummary, setFeedbackSummary] = useState<AdminFeedbackSummary | null>(null)
   const [loading, setLoading] = useState(true)
   const [summaryBusy, setSummaryBusy] = useState(false)
   const [error, setError] = useState('')
@@ -350,6 +353,9 @@ export function AdminPortal({
                       .then(setAiEval)
                       .catch(err => setError(err instanceof Error ? err.message : 'Evaluation failed.'))
                       .finally(() => setEvalBusy(false))
+                    void getAdminFeedbackSummary(session.accessToken)
+                      .then(setFeedbackSummary)
+                      .catch(() => {})
                   }}
                 >
                   <Sparkles size={16} /> {evalBusy ? 'Running evaluation…' : 'Run Synthetic AI Evaluation'}
@@ -367,6 +373,14 @@ export function AdminPortal({
                     </StatusBadge>
                   </div>
                   <p className="muted">{aiEval.note}</p>
+                  {aiEval.metrics && (
+                    <p className="muted">
+                      Schema validation: <b>{aiEval.metrics.schema_validation_pass_rate}</b> · Reconciliation:{' '}
+                      <b>{aiEval.metrics.reconciliation_accuracy}</b> · Unsupported claims:{' '}
+                      <b>{aiEval.metrics.unsupported_claim_rate}</b> · Latency: <b>{aiEval.metrics.latency_ms} ms</b> ·
+                      Eval cost: <b>${aiEval.metrics.estimated_eval_cost_usd}</b>
+                    </p>
+                  )}
                   <ul>
                     {aiEval.cases.map(c => (
                       <li key={c.case_id}>
@@ -374,6 +388,23 @@ export function AdminPortal({
                       </li>
                     ))}
                   </ul>
+                </article>
+              )}
+              {feedbackSummary && (
+                <article className="panel-card" style={{ marginTop: 12 }}>
+                  <div className="panel-head">
+                    <div>
+                      <span className="eyebrow">MERCHANT DISCOVERY &amp; FEEDBACK</span>
+                      <h3>Aggregated Feedback Summary</h3>
+                    </div>
+                    <StatusBadge tone="info">{feedbackSummary.total_submissions} submissions</StatusBadge>
+                  </div>
+                  <p>
+                    Discovery surveys: <b>{feedbackSummary.discovery_surveys}</b> · Avg usefulness rating:{' '}
+                    <b>{feedbackSummary.avg_usefulness_rating ?? 'N/A'}</b> · Irrelevant reports:{' '}
+                    <b>{feedbackSummary.irrelevant_reports}</b>
+                  </p>
+                  <p className="muted">{feedbackSummary.note}</p>
                 </article>
               )}
             </PageHeader>

@@ -288,12 +288,62 @@ class AIService:
             _tracker.record_success((time.perf_counter() - started) * 1000.0)
             return validated, raw
         except AIUnavailableError as exc:
+            if (
+                not self.provider.is_simulated
+                and self.settings.invoice_extraction_fallback_enabled
+                and self.settings.resolved_fallback_extraction_provider == "gemini"
+                and self.settings.gemini_api_key.strip()
+            ):
+                try:
+                    raw = self._generate_structured_with_gemini(
+                        system_prompt=system_prompt,
+                        user_prompt=user_prompt,
+                        schema=schema,
+                    )
+                    validated = model_cls.model_validate(raw.data)
+                    _tracker.record_success((time.perf_counter() - started) * 1000.0)
+                    return validated, raw
+                except Exception as fb_exc:
+                    _tracker.record_error(str(fb_exc), (time.perf_counter() - started) * 1000.0)
+                    raise exc from fb_exc
             _tracker.record_error(str(exc), (time.perf_counter() - started) * 1000.0)
             raise
         except Exception as exc:
             _tracker.record_error(str(exc), (time.perf_counter() - started) * 1000.0)
             logger.warning(error_label, extra={"error_type": type(exc).__name__})
             raise AIUnavailableError("AI processing could not be completed.") from exc
+
+    def _generate_structured_with_gemini(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        schema: dict[str, Any],
+    ) -> StructuredAIResponse:
+        from google import genai
+        from google.genai import types
+
+        del schema  # Prompt instructs JSON matching schema; Pydantic validates output strictly.
+        client = genai.Client(api_key=self.settings.gemini_api_key)
+        response = client.models.generate_content(
+            model=self.settings.gemini_invoice_extraction_model,
+            contents=[f"{system_prompt}\n\n{user_prompt}"],
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                temperature=0.1,
+                max_output_tokens=1500,
+            ),
+        )
+        raw_text = getattr(response, "text", None) or ""
+        parsed = json.loads(raw_text)
+        if not isinstance(parsed, dict):
+            raise AIUnavailableError("Gemini structured output must be a JSON object")
+        return StructuredAIResponse(
+            data=parsed,
+            provider="GEMINI",
+            model=self.settings.gemini_invoice_extraction_model,
+            is_simulated=False,
+        )
 
     def merchant_assistant(
         self, context: dict[str, Any], question: str, *, language: str = "en"

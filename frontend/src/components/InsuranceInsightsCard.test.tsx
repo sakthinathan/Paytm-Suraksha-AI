@@ -5,6 +5,7 @@ import { getInsuranceInsights } from '../services/api'
 
 vi.mock('../services/api', () => ({
   getInsuranceInsights: vi.fn(),
+  submitMerchantFeedback: vi.fn(async () => ({})),
 }))
 
 const mockGet = vi.mocked(getInsuranceInsights)
@@ -57,5 +58,8 @@ describe('InsuranceInsightsCard', () => {
     expect(screen.getByText(/Historical confirmed purchases do not prove current stock on hand/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'View illustrative quote' }))
     await waitFor(() => expect(onViewQuotes).toHaveBeenCalledTimes(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Useful' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Report irrelevant' }))
+    expect(await screen.findByRole('status')).toBeTruthy()
   })
 })
