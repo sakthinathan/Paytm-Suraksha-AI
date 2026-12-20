@@ -354,7 +354,7 @@ test('complete 8-step end-to-end merchant demo journey', async ({ page }, testIn
 
   // 0. Public landing page -> Sign In
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Intelligent protection for every merchant.' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Protection that understands your business.' })).toBeVisible()
   if (testInfo.project.name === 'desktop') {
     await page.screenshot({ path: '../docs/screenshots/suraksh-landing-desktop.png', fullPage: true })
   }
