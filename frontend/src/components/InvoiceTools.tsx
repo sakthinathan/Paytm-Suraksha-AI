@@ -47,11 +47,21 @@ export function InvoiceUploader({ token, onUploaded, onManageConsent }: { token:
 
 export function InvoiceHistory({ token, onSelect }: { token: string; onSelect: (invoice: Invoice) => void }) {
   const [invoices, setInvoices] = useState<Invoice[]>([]); const [loading, setLoading] = useState(true); const [error, setError] = useState('')
-  useEffect(() => { let alive = true; getInvoices(token).then(value => { if (alive) setInvoices(value) }).catch(reason => { if (alive) setError(reason.message) }).finally(() => { if (alive) setLoading(false) }); return () => { alive = false } }, [token])
+  const [refreshTick, setRefreshTick] = useState(0)
+  useEffect(() => {
+    let alive = true
+    setLoading(true)
+    setError('')
+    getInvoices(token)
+      .then(value => { if (alive) setInvoices(value) })
+      .catch(reason => { if (alive) setError(reason.message) })
+      .finally(() => { if (alive) setLoading(false) })
+    return () => { alive = false }
+  }, [token, refreshTick])
   if (loading) return <p className="muted-state">Loading invoice history…</p>
   if (error) return <div role="alert" className="invoice-alert">{error}</div>
   if (!invoices.length) return <p className="muted-state">No invoices uploaded yet.</p>
-  return <div className="invoice-history-list">{invoices.map(invoice => <button className="invoice-history-row" key={invoice.invoice_id} onClick={() => onSelect(invoice)}><span><b>{invoice.original_filename}</b><small>{new Date(invoice.uploaded_at).toLocaleString()} · {invoice.content_type}</small></span><span className={`invoice-status ${invoice.status.toLowerCase()}`}>{invoice.status.replace(/_/g, ' ')}</span></button>)}</div>
+  return <div className="invoice-history-list"><div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}><button type="button" className="outline-button" onClick={() => setRefreshTick(t => t + 1)}>Refresh</button></div>{invoices.map(invoice => <button className="invoice-history-row" key={invoice.invoice_id} onClick={() => onSelect(invoice)}><span><b>{invoice.original_filename}</b><small>{new Date(invoice.uploaded_at).toLocaleString()} · {invoice.content_type}</small></span><span className={`invoice-status ${invoice.status.toLowerCase()}`}>{invoice.status.replace(/_/g, ' ')}</span></button>)}</div>
 }
 
 export function InvoiceDetail({ token, invoice, onChange, onManageConsent }: { token: string; invoice: Invoice; onChange: (invoice: Invoice) => void; onManageConsent: () => void }) {
@@ -63,15 +73,22 @@ export function InvoiceDetail({ token, invoice, onChange, onManageConsent }: { t
     try {
       let updated: Invoice
       if (kind === 'process') updated = await processInvoice(token, invoice.invoice_id)
-      else if (kind === 'confirm') updated = await confirmInvoice(token, invoice.invoice_id)
-      else if (kind === 'reject') updated = await rejectInvoice(token, invoice.invoice_id, 'Merchant rejected after review')
-      else if (editorData) updated = await reviewInvoice(token, invoice.invoice_id, editorData)
-      else return
+      else if (kind === 'confirm') {
+        updated = await confirmInvoice(token, invoice.invoice_id)
+        setProgressMessage('Invoice confirmed (CONFIRMED). It is now available in Product catalogue & quotes.')
+      } else if (kind === 'reject') {
+        updated = await rejectInvoice(token, invoice.invoice_id, 'Merchant rejected after review')
+        setProgressMessage('Invoice rejected.')
+      } else if (editorData) {
+        updated = await reviewInvoice(token, invoice.invoice_id, editorData)
+        setProgressMessage("Merchant corrections saved. Click 'Confirm invoice' to finalize confirmation.")
+      } else return
       onChange(updated)
     } catch (reason) {
       if (reason instanceof ApiError && reason.status === 403) setError('Invoice processing consent is required to access or change invoice contents.')
       else setError(reason instanceof Error ? reason.message : 'Invoice action failed.')
-    } finally { setBusy(false); setProgressMessage('') }
+      setProgressMessage('')
+    } finally { setBusy(false) }
   }
   const [editorData, setEditorData] = useState<InvoiceData | null>(null)
   useEffect(() => { setEditorData(invoice.extraction?.reviewed_output ?? invoice.extraction?.raw_structured_output ?? null) }, [invoice.extraction?.extraction_id, invoice.updated_at])

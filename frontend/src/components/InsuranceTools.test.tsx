@@ -2,11 +2,11 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { InsuranceWorkspace } from './InsuranceTools'
 import type { InsuranceProduct, Invoice, QuotePreview } from '../types/merchant'
-import { ApiError, dismissInsuranceQuote, getInsuranceProducts, getInsuranceQuotes, getInsuranceSignals, getInvoice, getInvoices, previewInsuranceQuote, saveInsuranceQuote } from '../services/api'
+import { ApiError, dismissInsuranceQuote, evaluateInsuranceEligibility, getInsuranceProducts, getInsuranceQuotes, getInsuranceSignals, getInvoice, getInvoices, previewInsuranceQuote, saveInsuranceQuote } from '../services/api'
 
 vi.mock('../services/api', () => ({
   ApiError: class ApiError extends Error { constructor(message: string, readonly status: number) { super(message) } },
-  dismissInsuranceQuote: vi.fn(), getInsuranceProducts: vi.fn(), getInsuranceQuotes: vi.fn(), getInsuranceSignals: vi.fn(), getInvoice: vi.fn(), getInvoices: vi.fn(), previewInsuranceQuote: vi.fn(), saveInsuranceQuote: vi.fn(),
+  dismissInsuranceQuote: vi.fn(), evaluateInsuranceEligibility: vi.fn(), getInsuranceProducts: vi.fn(), getInsuranceQuotes: vi.fn(), getInsuranceSignals: vi.fn(), getInvoice: vi.fn(), getInvoices: vi.fn(), previewInsuranceQuote: vi.fn(), saveInsuranceQuote: vi.fn(),
 }))
 
 const product: InsuranceProduct = {
@@ -19,7 +19,7 @@ const quote: QuotePreview = {
   quote_id: 'quote-1', decision_id: 'decision-1', product: { name: product.name, covered_risks: ['Illustrative fire damage'], exclusions: ['Theft'], deductible: '1000.00' }, invoice: { invoice_id: 'invoice-1', invoice_version: 1 }, eligibility: { status: 'ELIGIBLE', reasons: [] }, premium: { currency: 'INR', eligible_sum_insured: '10000.00', base_rate_bps: 85, category_adjustment_bps: 0, effective_rate_bps: 85, base_premium_before_limits: '85.00', minimum_premium: '50.00', maximum_premium: '15000.00', limit_adjustment: null, base_premium: '85.00', tax_breakdown: [], final_indicative_premium: '85.00', calculation_version: 'indicative-v1', explanation: 'Illustrative calculation.' }, rule_version: 'eligibility-v1', calculation_version: 'indicative-v1', status: 'PREVIEWED', expires_at: '2026-12-23T00:00:00Z', dismissed_at: null, created_at: '2026-12-16T00:00:00Z', updated_at: '2026-12-16T00:00:00Z',
 }
 
-const mocks = { dismiss: vi.mocked(dismissInsuranceQuote), products: vi.mocked(getInsuranceProducts), quotes: vi.mocked(getInsuranceQuotes), signals: vi.mocked(getInsuranceSignals), invoice: vi.mocked(getInvoice), invoices: vi.mocked(getInvoices), preview: vi.mocked(previewInsuranceQuote), save: vi.mocked(saveInsuranceQuote) }
+const mocks = { dismiss: vi.mocked(dismissInsuranceQuote), evaluate: vi.mocked(evaluateInsuranceEligibility), products: vi.mocked(getInsuranceProducts), quotes: vi.mocked(getInsuranceQuotes), signals: vi.mocked(getInsuranceSignals), invoice: vi.mocked(getInvoice), invoices: vi.mocked(getInvoices), preview: vi.mocked(previewInsuranceQuote), save: vi.mocked(saveInsuranceQuote) }
 
 describe('insurance discovery demo', () => {
   beforeEach(() => {
@@ -41,5 +41,76 @@ describe('insurance discovery demo', () => {
 
   it('shows consent remediation on denied requests', async () => {
     mocks.products.mockRejectedValueOnce(new ApiError('Active consent is required', 403)); const onManageConsent = vi.fn(); render(<InsuranceWorkspace token="token" onManageConsent={onManageConsent}/>); const manage = await screen.findByRole('button', { name: /Manage consent preferences/ }); fireEvent.click(manage); expect(onManageConsent).toHaveBeenCalled()
+  })
+
+  it('excludes UPLOADED and REVIEW_REQUIRED invoices and refreshes to show newly confirmed invoices', async () => {
+    const uploadedInvoice: Invoice = { ...invoice, invoice_id: 'inv-uploaded', original_filename: 'uploaded.pdf', status: 'UPLOADED', confirmed_at: null, confirmed_data: null }
+    const reviewInvoice: Invoice = { ...invoice, invoice_id: 'inv-review', original_filename: 'review.pdf', status: 'REVIEW_REQUIRED', confirmed_at: null, confirmed_data: null }
+    mocks.invoices.mockResolvedValueOnce([uploadedInvoice, reviewInvoice])
+    render(<InsuranceWorkspace token="token" onManageConsent={vi.fn()}/>)
+    await screen.findByText('Merchant Stock Protection — DEMO')
+    fireEvent.click(screen.getByRole('button', { name: 'View product details' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Check eligibility and preview quote' }))
+    expect(await screen.findByText('No confirmed invoices available. Please review and confirm an invoice first.')).toBeTruthy()
+    expect(screen.queryByText(/uploaded\.pdf/)).toBeNull()
+    expect(screen.queryByText(/review\.pdf/)).toBeNull()
+
+    mocks.invoices.mockResolvedValueOnce([uploadedInvoice, reviewInvoice, invoice])
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh invoices & signals' }))
+    expect(await screen.findByRole('option', { name: /confirmed\.pdf/ })).toBeTruthy()
+  })
+
+  it('requires a qualifying restocking signal, evaluates eligibility, and blocks invalid sum insured', async () => {
+    const signalProduct: InsuranceProduct = { ...product, product_id: 'product-transit', product_code: 'DEMO-TRANSIT', name: 'Goods in Transit — DEMO', eligibility_configuration: { requires_restocking_signal: true } }
+    mocks.products.mockResolvedValueOnce([signalProduct])
+    mocks.signals.mockResolvedValueOnce([])
+    render(<InsuranceWorkspace token="token" onManageConsent={vi.fn()}/>)
+    await screen.findByText('Goods in Transit — DEMO')
+    fireEvent.click(screen.getByRole('button', { name: 'View product details' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Check eligibility and preview quote' }))
+    expect(await screen.findByText(/No qualifying restocking signal available/)).toBeTruthy()
+
+    const signal = { risk_event_id: 'risk-1', payment_event_id: 'pay-1', amount: '12500.00', currency: 'INR', category: 'inventory_restock', event_time: '2026-10-01T00:00:00Z', evaluated_at: '2026-10-01T00:00:00Z' }
+    mocks.signals.mockResolvedValueOnce([signal])
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh invoices & signals' }))
+    const signalOption = await screen.findByRole('option', { name: /₹12,500\.00/ })
+    expect(signalOption).toBeTruthy()
+
+    fireEvent.change(screen.getByLabelText('Confirmed purchase invoice'), { target: { value: 'invoice-1' } })
+    await waitFor(() => expect(mocks.invoice).toHaveBeenCalledWith('token', 'invoice-1'))
+    fireEvent.change(screen.getByLabelText('Requested sum insured (INR)'), { target: { value: '100' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Preview illustrative quote' }))
+    expect(await screen.findByText(/Requested sum insured must be between/)).toBeTruthy()
+    expect(mocks.preview).not.toHaveBeenCalled()
+
+    fireEvent.change(screen.getByLabelText('Requested sum insured (INR)'), { target: { value: '10000' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Evaluate eligibility' }))
+    expect(await screen.findByText('Select a qualifying restocking signal before continuing.')).toBeTruthy()
+    expect(mocks.evaluate).not.toHaveBeenCalled()
+
+    fireEvent.change(screen.getByLabelText('Qualifying restocking signal'), { target: { value: 'risk-1' } })
+    mocks.evaluate.mockResolvedValueOnce({
+      decision_id: 'decision-1',
+      product_id: 'product-transit',
+      product_version: '1.0.0',
+      invoice_id: 'invoice-1',
+      invoice_version: 1,
+      risk_event_id: 'risk-1',
+      status: 'ELIGIBLE',
+      reasons: [],
+      rule_version: 'eligibility-v1',
+      calculation_version: 'indicative-v1',
+      sum_insured: '10000.00',
+      premium: null,
+      created_at: '2026-10-01T00:00:00Z',
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Evaluate eligibility' }))
+    await waitFor(() => expect(mocks.evaluate).toHaveBeenCalledWith('token', {
+      invoice_id: 'invoice-1',
+      product_id: 'product-transit',
+      sum_insured: '10000',
+      risk_event_id: 'risk-1',
+    }))
+    expect(await screen.findByText(/All configured demo rules passed/)).toBeTruthy()
   })
 })
