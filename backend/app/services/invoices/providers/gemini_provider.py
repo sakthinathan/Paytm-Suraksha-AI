@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from decimal import Decimal
 from typing import Any
@@ -145,7 +146,13 @@ def _extract_text(response: Any) -> str | None:
 
 
 def _is_retryable_status(status_code: int | None) -> bool:
-    return status_code in {429, 500, 502, 503, 504}
+    return status_code in {500, 502, 503, 504}
+
+
+def _safe_error_text(exc: Exception) -> str:
+    text = re.sub(r"([?&]key=)[^&\s]+", r"\1[REDACTED]", str(exc))
+    text = re.sub(r"AIza[0-9A-Za-z\-_]{10,}", "[REDACTED]", text)
+    return text[:160]
 
 
 class GeminiInvoiceExtractionProvider:
@@ -241,7 +248,9 @@ class GeminiInvoiceExtractionProvider:
                 status_code = getattr(exc, "code", None)
                 if not isinstance(status_code, int):
                     status_code = getattr(exc, "status_code", None)
-                if "timeout" in exc_name.lower() or "timed out" in str(exc).lower():
+                lowered = str(exc).lower()
+                safe_msg = _safe_error_text(exc)
+                if "timeout" in exc_name.lower() or "timed out" in lowered:
                     last_error = "Gemini request timed out"
                     if attempt >= self.retries:
                         logger.warning(
@@ -255,7 +264,7 @@ class GeminiInvoiceExtractionProvider:
                             },
                         )
                         raise ProviderError(last_error, code="provider_timeout") from exc
-                elif status_code == 404 or "no longer available" in str(exc).lower():
+                elif status_code == 404 or "no longer available" in lowered or "not found" in lowered:
                     logger.warning(
                         "gemini_extraction_failed",
                         extra={
@@ -264,13 +273,76 @@ class GeminiInvoiceExtractionProvider:
                             "http_status": 404,
                             "failure_category": "provider_model_not_found",
                             "exception_class": exc_name,
-                            "safe_error": str(exc)[:160],
+                            "safe_error": safe_msg,
                             "duration_ms": round((time.perf_counter() - started) * 1000, 2),
                         },
                     )
                     raise ProviderError(
                         "Configured Gemini model is unavailable or retired.",
                         code="provider_model_not_found",
+                    ) from exc
+                elif (
+                    status_code in {401, 403}
+                    or "api key" in lowered
+                    or "api_key_invalid" in lowered
+                    or "permission" in lowered
+                    or "unauthorized" in lowered
+                    or "unauthenticated" in lowered
+                ):
+                    logger.warning(
+                        "gemini_extraction_failed",
+                        extra={
+                            "provider": self.provider_name,
+                            "model": self.model,
+                            "http_status": status_code if isinstance(status_code, int) else 401,
+                            "failure_category": "provider_auth_error",
+                            "exception_class": exc_name,
+                            "safe_error": safe_msg,
+                            "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+                        },
+                    )
+                    raise ProviderError(
+                        "Gemini authentication or API key configuration failed.",
+                        code="provider_auth_error",
+                    ) from exc
+                elif (
+                    status_code == 429
+                    or "quota" in lowered
+                    or "resource_exhausted" in lowered
+                    or "rate limit" in lowered
+                ):
+                    logger.warning(
+                        "gemini_extraction_failed",
+                        extra={
+                            "provider": self.provider_name,
+                            "model": self.model,
+                            "http_status": 429,
+                            "failure_category": "provider_quota_exceeded",
+                            "exception_class": exc_name,
+                            "safe_error": safe_msg,
+                            "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+                        },
+                    )
+                    raise ProviderError(
+                        "Gemini quota or rate limit exceeded.",
+                        code="provider_quota_exceeded",
+                    ) from exc
+                elif status_code == 400 or "invalid argument" in lowered or "malformed" in lowered:
+                    logger.warning(
+                        "gemini_extraction_failed",
+                        extra={
+                            "provider": self.provider_name,
+                            "model": self.model,
+                            "http_status": 400,
+                            "failure_category": "provider_malformed_request",
+                            "exception_class": exc_name,
+                            "safe_error": safe_msg,
+                            "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+                        },
+                    )
+                    raise ProviderError(
+                        "Gemini rejected the extraction request schema or payload.",
+                        code="provider_malformed_request",
                     ) from exc
                 elif _is_retryable_status(status_code if isinstance(status_code, int) else None):
                     last_error = f"Gemini temporarily unavailable (HTTP {status_code})"
@@ -296,7 +368,7 @@ class GeminiInvoiceExtractionProvider:
                             "http_status": status_code if isinstance(status_code, int) else None,
                             "failure_category": "provider_http_error",
                             "exception_class": exc_name,
-                            "safe_error": str(exc)[:160],
+                            "safe_error": safe_msg,
                             "duration_ms": round((time.perf_counter() - started) * 1000, 2),
                         },
                     )

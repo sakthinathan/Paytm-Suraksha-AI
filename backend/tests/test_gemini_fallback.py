@@ -741,6 +741,42 @@ def test_consent_upgrade_v1_to_v2_preserves_history_and_enables_gemini(
     assert fallback.calls == 1
 
 
+@pytest.mark.parametrize(
+    ("status_code", "message", "expected_code"),
+    [
+        (401, "API_KEY_INVALID for key=AIzaSyDummySecret12345", "provider_auth_error"),
+        (429, "RESOURCE_EXHAUSTED quota exceeded", "provider_quota_exceeded"),
+        (400, "INVALID_ARGUMENT malformed schema", "provider_malformed_request"),
+    ],
+)
+def test_gemini_permanent_errors_are_classified_and_not_retried(
+    monkeypatch: pytest.MonkeyPatch,
+    status_code: int,
+    message: str,
+    expected_code: str,
+) -> None:
+    calls = {"count": 0}
+
+    class FakeError(Exception):
+        def __init__(self, code: int, msg: str) -> None:
+            super().__init__(msg)
+            self.code = code
+
+    class _Models:
+        def generate_content(self, **kwargs: Any) -> Any:
+            del kwargs
+            calls["count"] += 1
+            raise FakeError(status_code, message)
+
+    _install_fake_genai(monkeypatch, types.SimpleNamespace(models=_Models()))
+    provider = GeminiInvoiceExtractionProvider(_settings(invoice_extraction_retries=1))
+    with pytest.raises(ProviderError) as exc_info:
+        provider.extract(b"%PDF-1.4", "application/pdf")
+    assert exc_info.value.code == expected_code
+    assert calls["count"] == 1
+    assert "AIza" not in str(exc_info.value)
+
+
 def test_api_invalid_pdf_missing_consent_revoked_consent_and_isolation(
     client, monkeypatch: pytest.MonkeyPatch
 ) -> None:

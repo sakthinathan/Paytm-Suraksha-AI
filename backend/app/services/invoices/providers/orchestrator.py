@@ -292,6 +292,17 @@ class InvoiceExtractionOrchestrator:
                     response_id=getattr(fallback_exc, "response_id", None),
                     attempts=tuple(attempts),
                 ) from fallback_exc
+            if fb_error_code in {
+                "provider_auth_error",
+                "provider_quota_exceeded",
+                "provider_malformed_request",
+            }:
+                raise ProviderError(
+                    str(fallback_exc),
+                    code=fb_error_code,
+                    response_id=getattr(fallback_exc, "response_id", None),
+                    attempts=tuple(attempts),
+                ) from fallback_exc
             raise ProviderError(
                 ALL_PROVIDERS_FAILED_MESSAGE,
                 code="all_providers_failed",

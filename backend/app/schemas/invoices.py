@@ -1,3 +1,4 @@
+import re
 import uuid
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -5,6 +6,23 @@ from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+_CURRENCY_ALIASES: dict[str, str] = {
+    "inr": "INR",
+    "₹": "INR",
+    "rs": "INR",
+    "rs.": "INR",
+    "indian rupee": "INR",
+    "indian rupees": "INR",
+    "inr ₹": "INR",
+    "₹ inr": "INR",
+    "usd": "USD",
+    "us dollar": "USD",
+    "us dollars": "USD",
+    "eur": "EUR",
+    "euro": "EUR",
+    "euros": "EUR",
+}
 
 
 class InvoiceStatus(StrEnum):
@@ -47,7 +65,7 @@ class InvoiceHeader(BaseModel):
     invoice_date: date | None = None
     merchant_name: str | None = Field(default=None, max_length=240)
     merchant_gstin: str | None = Field(default=None, max_length=64)
-    currency: str | None = Field(default=None, min_length=3, max_length=3)
+    currency: str | None = Field(default=None, max_length=64)
     subtotal: Decimal | None = None
     taxable_amount: Decimal | None = None
     cgst: Decimal | None = None
@@ -56,6 +74,24 @@ class InvoiceHeader(BaseModel):
     other_charges: Decimal | None = None
     total_amount: Decimal | None = None
     purchase_category: PurchaseCategory | None = None
+
+    @field_validator("currency", mode="before")
+    @classmethod
+    def normalize_currency(cls, value: Any) -> Any:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            trimmed = value.strip()
+            if not trimmed:
+                return None
+            collapsed = re.sub(r"\s+", " ", trimmed).lower()
+            if collapsed in _CURRENCY_ALIASES:
+                return _CURRENCY_ALIASES[collapsed]
+            if re.fullmatch(r"[A-Za-z]{3}", trimmed):
+                return trimmed.upper()
+            # Preserve unknown/ambiguous values so validation flags them without silent conversion.
+            return trimmed
+        return value
 
     @field_validator("supplier_gstin", "merchant_gstin", mode="before")
     @classmethod
