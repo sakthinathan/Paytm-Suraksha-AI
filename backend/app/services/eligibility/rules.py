@@ -78,14 +78,24 @@ def evaluate_rules(
         )
 
     if header.invoice_date is not None:
+        max_age_days = int(configuration.get("max_invoice_age_days", 120))
+        age_days = (today - header.invoice_date).days
         if header.invoice_date > today:
-            reject("INVOICE_DATE_IN_FUTURE", "The invoice date is later than today.")
-        elif (today - header.invoice_date).days > int(
-            configuration.get("max_invoice_age_days", 120)
-        ):
             reject(
-                "INVOICE_TOO_OLD", "The invoice is outside this product's configured date window."
+                "INVOICE_DATE_IN_FUTURE",
+                f"The invoice date ({header.invoice_date.isoformat()}) is later than today ({today.isoformat()}).",
             )
+        elif age_days > max_age_days:
+            reject(
+                "INVOICE_TOO_OLD",
+                f"The invoice is {age_days} days old, which exceeds this product's {max_age_days}-day limit "
+                f"(invoice date {header.invoice_date.isoformat()}, evaluated on {today.isoformat()}).",
+            )
+    elif "invoice_date" not in required_fields:
+        review(
+            "INVOICE_DATE_NEEDS_REVIEW",
+            "The invoice date is missing and must be reviewed before eligibility can be confirmed.",
+        )
 
     if header.total_amount is not None:
         valid_total = header.total_amount.is_finite() and header.total_amount > 0

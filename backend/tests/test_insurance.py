@@ -1171,3 +1171,203 @@ def test_signals_and_eligibility_require_qualifying_restocking_event(insurance_a
     )
     assert ok_quote.status_code == 201, ok_quote.text
     assert ok_quote.json()["eligibility"]["status"] == "ELIGIBLE"
+
+
+@pytest.mark.parametrize(
+    "raw_date",
+    ["2026-12-15", "15-12-2026", "15/12/2026", "15-Dec-2026"],
+)
+def test_invoice_date_formats_and_dec15_passes_120_day_window(raw_date: str) -> None:
+    from datetime import date
+
+    from app.services.eligibility.rules import evaluate_rules
+
+    parsed = InvoiceDocumentData.model_validate(
+        {
+            "header": {
+                "supplier_name": "Demo Wholesale Distributors",
+                "invoice_number": "DEMO-INV-2026-001",
+                "invoice_date": raw_date,
+                "currency": "INR",
+                "purchase_category": "inventory_restock",
+                "total_amount": "21567.00",
+            },
+            "items": [],
+        }
+    )
+    assert parsed.header.invoice_date == date(2026, 12, 15)
+    status, reasons = evaluate_rules(
+        merchant_active=True,
+        product_current=True,
+        invoice_confirmed=True,
+        invoice=parsed,
+        sum_insured=Decimal("15000.00"),
+        sum_insured_min=Decimal("1000.00"),
+        sum_insured_max=Decimal("500000.00"),
+        configuration={
+            "currencies": ["INR"],
+            "purchase_categories": ["inventory_restock", "inventory_purchase"],
+            "max_invoice_age_days": 120,
+        },
+        risk_event_required=False,
+        risk_event_supplied=False,
+        risk_event_qualified=False,
+        today=date(2026, 12, 20),
+    )
+    assert status.value == "ELIGIBLE"
+    assert reasons == []
+
+
+def test_invoice_date_rules_age_future_override_and_missing_review() -> None:
+    from datetime import date
+
+    from app.services.eligibility.rules import evaluate_rules
+
+    base_config = {
+        "currencies": ["INR"],
+        "purchase_categories": ["inventory_restock"],
+        "max_invoice_age_days": 120,
+    }
+
+    def make_doc(inv_date: date | None) -> InvoiceDocumentData:
+        return InvoiceDocumentData.model_validate(
+            {
+                "header": {
+                    "supplier_name": "Demo Wholesale",
+                    "invoice_number": "INV-1",
+                    "invoice_date": inv_date,
+                    "currency": "INR",
+                    "purchase_category": "inventory_restock",
+                    "total_amount": "20000.00",
+                },
+                "items": [],
+            }
+        )
+
+    # Older than 120 days fails with age and allowed age
+    status_old, reasons_old = evaluate_rules(
+        merchant_active=True,
+        product_current=True,
+        invoice_confirmed=True,
+        invoice=make_doc(date(2026, 8, 21)),
+        sum_insured=Decimal("10000.00"),
+        sum_insured_min=Decimal("1000.00"),
+        sum_insured_max=Decimal("500000.00"),
+        configuration=base_config,
+        risk_event_required=False,
+        risk_event_supplied=False,
+        risk_event_qualified=False,
+        today=date(2026, 12, 20),
+    )
+    assert status_old.value == "NOT_ELIGIBLE"
+    assert reasons_old[0].code == "INVOICE_TOO_OLD"
+    assert "121 days old" in reasons_old[0].message
+    assert "120-day limit" in reasons_old[0].message
+
+    # Future-dated invoice fails
+    status_fut, reasons_fut = evaluate_rules(
+        merchant_active=True,
+        product_current=True,
+        invoice_confirmed=True,
+        invoice=make_doc(date(2026, 12, 25)),
+        sum_insured=Decimal("10000.00"),
+        sum_insured_min=Decimal("1000.00"),
+        sum_insured_max=Decimal("500000.00"),
+        configuration=base_config,
+        risk_event_required=False,
+        risk_event_supplied=False,
+        risk_event_qualified=False,
+        today=date(2026, 12, 20),
+    )
+    assert status_fut.value == "NOT_ELIGIBLE"
+    assert reasons_fut[0].code == "INVOICE_DATE_IN_FUTURE"
+
+    # Product-specific override (max_invoice_age_days=3) is respected
+    status_ovr, reasons_ovr = evaluate_rules(
+        merchant_active=True,
+        product_current=True,
+        invoice_confirmed=True,
+        invoice=make_doc(date(2026, 12, 15)),
+        sum_insured=Decimal("10000.00"),
+        sum_insured_min=Decimal("1000.00"),
+        sum_insured_max=Decimal("500000.00"),
+        configuration={**base_config, "max_invoice_age_days": 3},
+        risk_event_required=False,
+        risk_event_supplied=False,
+        risk_event_qualified=False,
+        today=date(2026, 12, 20),
+    )
+    assert status_ovr.value == "NOT_ELIGIBLE"
+    assert reasons_ovr[0].code == "INVOICE_TOO_OLD"
+    assert "5 days old" in reasons_ovr[0].message
+    assert "3-day limit" in reasons_ovr[0].message
+
+    # Missing invoice date produces a clear review requirement when not hard-required
+    status_miss, reasons_miss = evaluate_rules(
+        merchant_active=True,
+        product_current=True,
+        invoice_confirmed=True,
+        invoice=make_doc(None),
+        sum_insured=Decimal("10000.00"),
+        sum_insured_min=Decimal("1000.00"),
+        sum_insured_max=Decimal("500000.00"),
+        configuration={
+            **base_config,
+            "required_fields": ["supplier_name", "invoice_number", "currency", "total_amount"],
+        },
+        risk_event_required=False,
+        risk_event_supplied=False,
+        risk_event_qualified=False,
+        today=date(2026, 12, 20),
+    )
+    assert status_miss.value == "NEEDS_REVIEW"
+    assert reasons_miss[0].code == "INVOICE_DATE_NEEDS_REVIEW"
+
+
+def test_eligibility_uses_latest_confirmed_extraction_version(insurance_api) -> None:
+    client, factory = insurance_api
+    user_id = uuid.uuid4()
+    merchant_id = create_merchant(client, user_id)
+    grant_quote_consents(client, user_id)
+
+    invoice_id = seed_invoice(factory, merchant_id, status="CONFIRMED")
+    db = factory()
+    try:
+        v1 = db.scalar(
+            select(InvoiceExtraction).where(InvoiceExtraction.invoice_id == invoice_id)
+        )
+        assert v1 is not None
+        old_data = dict(v1.reviewed_output)
+        old_data["header"] = {**old_data["header"], "invoice_date": "2020-01-01"}
+        v1.reviewed_output = old_data
+
+        recent_date = (datetime.now(UTC).date() - timedelta(days=5)).isoformat()
+        new_data = dict(old_data)
+        new_data["header"] = {**new_data["header"], "invoice_date": recent_date}
+        db.add(
+            InvoiceExtraction(
+                invoice_id=invoice_id,
+                extraction_version=2,
+                provider="MOCK_PROVIDER",
+                model="test-v2",
+                raw_structured_output=new_data,
+                reviewed_output=new_data,
+                extraction_status="COMPLETED",
+                validation_status="VALID",
+            )
+        )
+        inv = db.get(Invoice, invoice_id)
+        assert inv is not None
+        inv.confirmed_header = new_data["header"]
+        db.commit()
+    finally:
+        db.close()
+
+    res = client.post(
+        "/api/v1/insurance/eligibility/evaluate",
+        headers={**auth_headers(user_id), "Idempotency-Key": "eval-latest-version"},
+        json=request_payload(invoice_id, PRODUCT_ID, "10000.00"),
+    )
+    assert res.status_code == 200, res.text
+    assert res.json()["status"] == "ELIGIBLE"
+    assert res.json()["invoice_version"] == 2
