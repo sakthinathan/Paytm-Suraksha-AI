@@ -387,6 +387,9 @@ def ask_merchant_assistant(
         language=payload.language,
         abstained=abstained,
         citations=citations,
+        untranslated_terms=["Sum Insured", "Deductible", "DEMO ONLY", "NON-BINDING"]
+        if payload.language != "en"
+        else [],
     )
 
 

@@ -97,3 +97,4 @@ class AssistantAnswerResponse(BaseModel):
     language: str = "en"
     abstained: bool = False
     citations: list[AssistantCitation] = Field(default_factory=list)
+    untranslated_terms: list[str] = Field(default_factory=list)

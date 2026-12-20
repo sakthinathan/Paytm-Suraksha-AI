@@ -1,4 +1,5 @@
 from app.models.consent import AuditLog, Consent
+from app.models.feedback import MerchantFeedback
 from app.models.insurance import (
     EligibilityRuleVersion,
     InsuranceProduct,
@@ -28,6 +29,7 @@ __all__ = [
     "InvoiceExtractionAttempt",
     "InvoiceItem",
     "Merchant",
+    "MerchantFeedback",
     "PaymentEvent",
     "PlatformAuditLog",
     "QuoteDecision",

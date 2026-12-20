@@ -15,6 +15,7 @@ from app.models import (
     Invoice,
     InvoiceExtractionAttempt,
     Merchant,
+    MerchantFeedback,
     PlatformAuditLog,
     QuotePreview,
     RiskEvent,
@@ -399,3 +400,33 @@ def admin_ai_evaluation(
     )
     db.commit()
     return report
+
+
+@router.get("/feedback-summary")
+def admin_feedback_summary(
+    user: AuthenticatedUser = Depends(require_role("ADMIN")),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    del user
+    rows = list(db.scalars(select(MerchantFeedback)).all())
+    ratings = [r.usefulness_rating for r in rows if r.usefulness_rating is not None]
+    irrelevant_count = sum(
+        1 for r in rows if r.feedback_type == "irrelevant_report" or r.is_relevant is False
+    )
+    challenge_counts: dict[str, int] = {}
+    awareness_counts: dict[str, int] = {}
+    for r in rows:
+        for ch in r.operational_challenges or []:
+            challenge_counts[ch] = challenge_counts.get(ch, 0) + 1
+        if r.insurance_awareness:
+            awareness_counts[r.insurance_awareness] = awareness_counts.get(r.insurance_awareness, 0) + 1
+    return {
+        "total_submissions": len(rows),
+        "discovery_surveys": sum(1 for r in rows if r.feedback_type == "discovery_survey"),
+        "recommendation_ratings": len(ratings),
+        "avg_usefulness_rating": round(sum(ratings) / len(ratings), 2) if ratings else None,
+        "irrelevant_reports": irrelevant_count,
+        "top_operational_challenges": challenge_counts,
+        "awareness_breakdown": awareness_counts,
+        "note": "Aggregated prototype merchant feedback only; does not represent field-study statistics unless recorded from real interviews.",
+    }

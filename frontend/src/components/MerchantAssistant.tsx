@@ -168,6 +168,13 @@ export function MerchantAssistant({
             </div>
           )}
 
+          {item.response.untranslated_terms && item.response.untranslated_terms.length > 0 && (
+            <div className="invoice-source-note">
+              <b>Untranslated legal / catalogue terms preserved:</b>{' '}
+              {item.response.untranslated_terms.join(', ')}
+            </div>
+          )}
+
           <div className="assistant-meta-grid">
             <div>
               <h5>Grounded Facts</h5>

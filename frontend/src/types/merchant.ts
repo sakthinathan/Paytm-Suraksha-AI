@@ -177,6 +177,7 @@ export interface AssistantAnswer {
   language?: string
   abstained?: boolean
   citations?: AssistantCitation[]
+  untranslated_terms?: string[]
 }
 
 export interface ConsumerProfile {
@@ -461,6 +462,37 @@ export interface AIEvaluationReport {
   passed_cases: number
   failed_cases: number
   pass_rate_measured: string
-  cases: Array<{ case_id: string; name: string; passed: boolean }>
+  metrics?: {
+    schema_validation_pass_rate: string
+    reconciliation_accuracy: string
+    unsupported_claim_rate: string
+    abstention_correctness: string
+    latency_ms: number
+    estimated_eval_cost_usd: number
+    cost_note: string
+  }
+  cases: Array<{ case_id: string; category?: string; name: string; passed: boolean }>
+  note: string
+}
+
+export interface MerchantFeedbackInput {
+  feedback_type: 'discovery_survey' | 'recommendation_rating' | 'irrelevant_report'
+  recommendation_category?: string
+  usefulness_rating?: number
+  is_relevant?: boolean
+  operational_challenges?: string[]
+  insurance_awareness?: string
+  protection_concerns?: string
+  comment?: string
+}
+
+export interface AdminFeedbackSummary {
+  total_submissions: number
+  discovery_surveys: number
+  recommendation_ratings: number
+  avg_usefulness_rating: number | null
+  irrelevant_reports: number
+  top_operational_challenges: Record<string, number>
+  awareness_breakdown: Record<string, number>
   note: string
 }

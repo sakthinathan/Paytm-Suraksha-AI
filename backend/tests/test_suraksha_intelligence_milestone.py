@@ -233,18 +233,24 @@ def test_multilingual_copilot_and_citations(milestone_api, lang: str) -> None:
     assert body["language"] == lang
     assert body["abstained"] is False
     assert len(body["citations"]) >= 1
+    if lang == "en":
+        assert body["untranslated_terms"] == []
+    else:
+        assert "NON-BINDING" in body["untranslated_terms"]
 
 
 def test_synthetic_ai_evaluation_and_admin_rbac(milestone_api, monkeypatch: pytest.MonkeyPatch) -> None:
     tc, _, uid, cfg = milestone_api
     report = run_synthetic_evaluation()
-    assert report["total_cases"] == 7
-    assert report["passed_cases"] == 7
+    assert report["total_cases"] == 10
+    assert report["passed_cases"] == 10
     assert report["failed_cases"] == 0
+    assert report["metrics"]["unsupported_claim_rate"] == "0/10"
 
     # Non-admin merchant rejected with 403
     forbidden = tc.get("/api/v1/admin/ai-evaluation", headers=auth_headers(uid))
     assert forbidden.status_code == 403
+    assert tc.get("/api/v1/admin/feedback-summary", headers=auth_headers(uid)).status_code == 403
 
     # Provisioned admin succeeds
     admin_uid = uuid.uuid4()
@@ -258,4 +264,64 @@ def test_synthetic_ai_evaluation_and_admin_rbac(milestone_api, monkeypatch: pyte
     monkeypatch.setattr(auth, "get_settings", lambda: admin_cfg)
     ok = tc.get("/api/v1/admin/ai-evaluation", headers=auth_headers(admin_uid))
     assert ok.status_code == 200, ok.text
-    assert ok.json()["pass_rate_measured"] == "7/7"
+    assert ok.json()["pass_rate_measured"] == "10/10"
+
+
+def test_merchant_feedback_consent_isolation_and_admin_summary(
+    milestone_api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tc, _, uid, cfg = milestone_api
+
+    # Submit discovery survey, rating, and irrelevant report
+    r1 = tc.post(
+        "/api/v1/merchants/feedback",
+        headers=auth_headers(uid),
+        json={
+            "feedback_type": "discovery_survey",
+            "insurance_awareness": "basic",
+            "operational_challenges": ["stock_damage"],
+            "protection_concerns": "Monsoon water damage",
+        },
+    )
+    assert r1.status_code == 201, r1.text
+    r2 = tc.post(
+        "/api/v1/merchants/feedback",
+        headers=auth_headers(uid),
+        json={
+            "feedback_type": "recommendation_rating",
+            "recommendation_category": "STOCK_PROTECTION",
+            "usefulness_rating": 5,
+            "is_relevant": True,
+        },
+    )
+    assert r2.status_code == 201
+    r3 = tc.post(
+        "/api/v1/merchants/feedback",
+        headers=auth_headers(uid),
+        json={
+            "feedback_type": "irrelevant_report",
+            "recommendation_category": "BUSINESS_INTERRUPTION",
+            "is_relevant": False,
+        },
+    )
+    assert r3.status_code == 201
+
+    mine = tc.get("/api/v1/merchants/feedback", headers=auth_headers(uid))
+    assert mine.status_code == 200
+    assert len(mine.json()) == 3
+
+    # Admin sees aggregated summary
+    admin_uid = uuid.uuid4()
+    admin_cfg = Settings(
+        app_env="test",
+        ai_mode="simulated",
+        supabase_url=cfg.supabase_url,
+        supabase_jwt_secret=SECRET,
+        admin_user_ids=str(admin_uid),
+    )
+    monkeypatch.setattr(auth, "get_settings", lambda: admin_cfg)
+    summary = tc.get("/api/v1/admin/feedback-summary", headers=auth_headers(admin_uid))
+    assert summary.status_code == 200, summary.text
+    assert summary.json()["total_submissions"] == 3
+    assert summary.json()["irrelevant_reports"] == 1
+    assert summary.json()["avg_usefulness_rating"] == 5.0

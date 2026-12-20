@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AlertCircle, ShieldAlert, ShieldCheck } from 'lucide-react'
-import { getInsuranceInsights } from '../services/api'
+import { getInsuranceInsights, submitMerchantFeedback } from '../services/api'
 import type { InsuranceInsights } from '../types/merchant'
 import { StatusBadge } from './ui'
 
@@ -14,6 +14,10 @@ export function InsuranceInsightsCard({
   const [insights, setInsights] = useState<InsuranceInsights | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [feedbackNotice, setFeedbackNotice] = useState('')
+  const [awareness, setAwareness] = useState('basic')
+  const [concerns, setConcerns] = useState('')
+  const [surveyBusy, setSurveyBusy] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -125,15 +129,98 @@ export function InsuranceInsightsCard({
               <p className="muted-state">
                 <b>Missing info before quoting:</b> {rec.missing_information.join('; ')}
               </p>
-              {rec.catalogue_available && (
-                <button type="button" className="outline-button" onClick={onViewQuotes}>
-                  View illustrative quote
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+                {rec.catalogue_available && (
+                  <button type="button" className="outline-button" onClick={onViewQuotes}>
+                    View illustrative quote
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="text-button grant-button"
+                  onClick={() => {
+                    void submitMerchantFeedback(token, {
+                      feedback_type: 'recommendation_rating',
+                      recommendation_category: rec.category,
+                      usefulness_rating: 5,
+                      is_relevant: true,
+                    }).then(() => setFeedbackNotice(`Recorded useful feedback for ${rec.title}.`)).catch(() => {})
+                  }}
+                >
+                  Useful
                 </button>
-              )}
+                <button
+                  type="button"
+                  className="text-button revoke-button"
+                  onClick={() => {
+                    void submitMerchantFeedback(token, {
+                      feedback_type: 'irrelevant_report',
+                      recommendation_category: rec.category,
+                      is_relevant: false,
+                    }).then(() => setFeedbackNotice(`Reported ${rec.title} as irrelevant for review.`)).catch(() => {})
+                  }}
+                >
+                  Report irrelevant
+                </button>
+              </div>
             </article>
           ))}
         </div>
       )}
+
+      {feedbackNotice && (
+        <p className="invoice-source-note" role="status">
+          {feedbackNotice}
+        </p>
+      )}
+
+      <details className="invoice-version-history" style={{ marginTop: 12 }}>
+        <summary>Optional: Share your shop&apos;s protection concerns &amp; awareness</summary>
+        <form
+          className="invoice-header-grid"
+          style={{ marginTop: 8 }}
+          onSubmit={e => {
+            e.preventDefault()
+            setSurveyBusy(true)
+            void submitMerchantFeedback(token, {
+              feedback_type: 'discovery_survey',
+              insurance_awareness: awareness,
+              protection_concerns: concerns.trim() || undefined,
+              operational_challenges: ['stock_damage', 'fire_electrical'],
+            })
+              .then(() => {
+                setFeedbackNotice('Thank you! Discovery feedback saved under your active consent.')
+                setConcerns('')
+              })
+              .catch(() => setFeedbackNotice('Could not save discovery feedback.'))
+              .finally(() => setSurveyBusy(false))
+          }}
+        >
+          <label>
+            Insurance awareness
+            <select value={awareness} onChange={e => setAwareness(e.target.value)}>
+              <option value="unfamiliar">Unfamiliar with shop insurance</option>
+              <option value="basic">Basic awareness, never purchased</option>
+              <option value="has_existing_cover">Have existing cover</option>
+            </select>
+          </label>
+          <label>
+            Top protection concern
+            <input
+              type="text"
+              placeholder="e.g., Monsoon water damage or stock theft"
+              value={concerns}
+              onChange={e => setConcerns(e.target.value)}
+              maxLength={500}
+            />
+          </label>
+          <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+            <button type="submit" className="outline-button" disabled={surveyBusy}>
+              {surveyBusy ? 'Saving…' : 'Save discovery feedback'}
+            </button>
+          </div>
+        </form>
+      </details>
     </section>
   )
 }

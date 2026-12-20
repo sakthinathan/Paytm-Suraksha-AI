@@ -221,6 +221,18 @@ export const runWhatIfScenario = (
 export const getAdminAIEvaluation = (token: string) =>
   request<import('../types/merchant').AIEvaluationReport>('/api/v1/admin/ai-evaluation', token)
 
+export const submitMerchantFeedback = (
+  token: string,
+  payload: import('../types/merchant').MerchantFeedbackInput,
+) =>
+  request<Record<string, unknown>>('/api/v1/merchants/feedback', token, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+
+export const getAdminFeedbackSummary = (token: string) =>
+  request<import('../types/merchant').AdminFeedbackSummary>('/api/v1/admin/feedback-summary', token)
+
 export const getAdminOverview = (token: string) => request<AdminOverview>('/api/v1/admin/overview', token)
 export const getAdminMerchants = (token: string) => request<AdminMerchantRow[]>('/api/v1/admin/merchants', token)
 export const getAdminConsumers = (token: string) => request<AdminConsumerRow[]>('/api/v1/admin/consumers', token)
