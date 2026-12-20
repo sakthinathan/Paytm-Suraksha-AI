@@ -92,7 +92,7 @@ describe('navigation and session stability', () => {
     await screen.findByRole('heading', { name: /Welcome, Asha/i })
     expect(apiMocks.getAuthMe).toHaveBeenCalledTimes(1)
     expect(apiMocks.getMyProfile).toHaveBeenCalledTimes(1)
-    expect(apiMocks.getCurrentConsents).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(apiMocks.getCurrentConsents).toHaveBeenCalledTimes(1))
 
     // Switch sidebar pages — should not re-fetch consents redundantly
     fireEvent.click(screen.getByRole('button', { name: 'Merchant profile' }))
