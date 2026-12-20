@@ -176,8 +176,11 @@ export const getAuthMe = (token: string) => request<AuthMe>('/api/v1/auth/me', t
 export const assignAuthRole = (token: string, role: Extract<PortalRole, 'MERCHANT' | 'CONSUMER'>) =>
   request<AuthMe>('/api/v1/auth/role', token, { method: 'POST', body: JSON.stringify({ role }) })
 
-export const askMerchantAssistant = (token: string, question: string) =>
-  request<AssistantAnswer>('/api/v1/ai/merchant-assistant', token, { method: 'POST', body: JSON.stringify({ question }) })
+export const askMerchantAssistant = (token: string, question: string, language = 'en') =>
+  request<AssistantAnswer>('/api/v1/ai/merchant-assistant', token, {
+    method: 'POST',
+    body: JSON.stringify({ question, language }),
+  })
 export const askConsumerAssistant = (token: string, question: string) =>
   request<AssistantAnswer>('/api/v1/ai/consumer-assistant', token, { method: 'POST', body: JSON.stringify({ question }) })
 
@@ -196,6 +199,27 @@ export const getConsumerHistory = (token: string) => request<ConsumerHistoryResp
 
 export const getInsuranceInsights = (token: string) =>
   request<import('../types/merchant').InsuranceInsights>('/api/v1/insurance/insights', token)
+
+export const getSurakshaIntelligence = (token: string) =>
+  request<import('../types/merchant').SurakshaIntelligence>('/api/v1/insurance/intelligence', token)
+
+export const runWhatIfScenario = (
+  token: string,
+  payload: {
+    scenario_type: string
+    hypothetical_loss: string
+    coverage_limit: string
+    custom_deductible?: string
+    closure_days?: number
+  },
+) =>
+  request<import('../types/merchant').WhatIfResult>('/api/v1/insurance/what-if', token, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+
+export const getAdminAIEvaluation = (token: string) =>
+  request<import('../types/merchant').AIEvaluationReport>('/api/v1/admin/ai-evaluation', token)
 
 export const getAdminOverview = (token: string) => request<AdminOverview>('/api/v1/admin/overview', token)
 export const getAdminMerchants = (token: string) => request<AdminMerchantRow[]>('/api/v1/admin/merchants', token)

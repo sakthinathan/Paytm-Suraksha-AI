@@ -156,6 +156,14 @@ export interface AuthMe {
   has_consumer_profile: boolean
 }
 
+export interface AssistantCitation {
+  doc_id: string
+  title: string
+  section: string
+  version: string
+  source_type: string
+}
+
 export interface AssistantAnswer {
   answer: string
   grounded_facts: string[]
@@ -166,6 +174,9 @@ export interface AssistantAnswer {
   is_simulated: boolean
   provider: string
   model: string
+  language?: string
+  abstained?: boolean
+  citations?: AssistantCitation[]
 }
 
 export interface ConsumerProfile {
@@ -370,4 +381,86 @@ export interface InsuranceInsights {
   recommendations: InsuranceRecommendation[]
   catalogue_versions: string[]
   disclosures: string[]
+}
+
+export interface RiskAssessment {
+  risk_category: string
+  label: string
+  exposure_status: 'EVIDENCE_AVAILABLE' | 'POTENTIAL_EXPOSURE' | 'INFORMATION_REQUIRED' | 'NOT_ENOUGH_INFORMATION'
+  is_confirmed: boolean
+  supporting_evidence: string[]
+  evidence_source: string
+  evidence_freshness: string | null
+  missing_information: string[]
+  questions_for_merchant: string[]
+}
+
+export interface RiskGraphNode {
+  id: string
+  stage: 'EVIDENCE' | 'ACTIVITY' | 'EXPOSURE' | 'CATEGORY' | 'PRODUCT'
+  title: string
+  summary: string
+  evidence: string[]
+}
+
+export interface RiskGraphEdge {
+  from_id: string
+  to_id: string
+  relation: string
+}
+
+export interface SurakshaIntelligence {
+  context: {
+    engine_name: string
+    business_category: string
+    purchase_intelligence: InsuranceInsights['purchase_intelligence']
+    payment_activity_signals: {
+      event_count: number
+      total_simulated_amount: string
+      latest_event_at: string | null
+      source: string
+      disclosure: string
+    }
+    restocking_signals: {
+      signal_count: number
+      latest_signal_at: string | null
+      note: string
+    }
+    missing_information: string[]
+  }
+  risk_assessments: RiskAssessment[]
+  risk_graph: {
+    nodes: RiskGraphNode[]
+    edges: RiskGraphEdge[]
+  }
+  recommendations: InsuranceRecommendation[]
+  disclosures: string[]
+}
+
+export interface WhatIfResult {
+  scenario_type: string
+  title: string
+  supported: boolean
+  product_code?: string | null
+  product_name?: string | null
+  catalogue_version?: string | null
+  hypothetical_loss?: string
+  coverage_limit?: string
+  deductible?: string | null
+  illustrative_payable?: string | null
+  applicable_exclusions?: string[]
+  assumptions?: string[]
+  limitation_reason: string
+  disclosures: string[]
+}
+
+export interface AIEvaluationReport {
+  evaluation_dataset: string
+  evaluated_at: string
+  total_cases: number
+  passed_cases: number
+  failed_cases: number
+  pass_rate_measured: string
+  cases: Array<{ case_id: string; name: string; passed: boolean }>
+  note: string
 }

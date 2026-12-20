@@ -23,6 +23,7 @@ from app.models.platform import ConsumerConsent, ConsumerProfile
 from app.schemas.ai import (
     AIStatusRead,
     AssistantAnswerResponse,
+    AssistantCitation,
     AssistantQuestionRequest,
     ProtectionExplanationRequest,
     ProtectionExplanationResponse,
@@ -30,6 +31,7 @@ from app.schemas.ai import (
     RestockingAnalysisResponse,
 )
 from app.services.ai import AIService, AIUnavailableError
+from app.services.rag_service import retrieve_relevant_chunks
 
 router = APIRouter(prefix="/api/v1/ai", tags=["ai"])
 
@@ -342,8 +344,15 @@ def ask_merchant_assistant(
         ],
     }
 
+    rag_chunks, abstained = retrieve_relevant_chunks(db, payload.question)
+    context["rag_retrieved_sections"] = rag_chunks
+    context["rag_abstained"] = abstained
+    context["requested_language"] = payload.language
+
     try:
-        answer, meta = AIService(get_settings()).merchant_assistant(context, payload.question)
+        answer, meta = AIService(get_settings()).merchant_assistant(
+            context, payload.question, language=payload.language
+        )
     except AIUnavailableError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -353,6 +362,17 @@ def ask_merchant_assistant(
                 "reason": str(exc),
             },
         ) from exc
+
+    citations = [
+        AssistantCitation(
+            doc_id=str(chunk["doc_id"]),
+            title=str(chunk["title"]),
+            section=str(chunk["section"]),
+            version=str(chunk["version"]),
+            source_type=str(chunk["source_type"]),
+        )
+        for chunk in rag_chunks
+    ]
 
     return AssistantAnswerResponse(
         answer=answer.answer,
@@ -364,6 +384,9 @@ def ask_merchant_assistant(
         is_simulated=meta.is_simulated,
         provider=meta.provider,
         model=meta.model,
+        language=payload.language,
+        abstained=abstained,
+        citations=citations,
     )
 
 

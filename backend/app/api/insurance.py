@@ -265,3 +265,55 @@ def get_insurance_insights(
         actor_auth_user_id=user.id,
         record_audit=True,
     )
+
+
+@router.get("/intelligence")
+def get_suraksha_intelligence(
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    from app.services.intelligence_engine import get_full_merchant_intelligence
+
+    merchant = _merchant(db, user)
+    _require_content_consents(db, user, merchant, "suraksha_intelligence")
+    return get_full_merchant_intelligence(
+        db,
+        merchant,
+        actor_auth_user_id=user.id,
+        record_audit=True,
+    )
+
+
+@router.post("/what-if")
+def run_what_if_scenario(
+    payload: dict,
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    from decimal import Decimal, InvalidOperation
+
+    from app.services.what_if_simulator import simulate_what_if_scenario
+
+    merchant = _merchant(db, user)
+    _require_content_consents(db, user, merchant, "what_if_simulator")
+    scenario_type = str(payload.get("scenario_type") or "stock_damage")
+    try:
+        hypothetical_loss = Decimal(str(payload.get("hypothetical_loss", "100000")))
+        coverage_limit = Decimal(str(payload.get("coverage_limit", "200000")))
+        custom_deductible = (
+            Decimal(str(payload["custom_deductible"]))
+            if payload.get("custom_deductible") not in (None, "")
+            else None
+        )
+    except (InvalidOperation, ValueError, TypeError) as exc:
+        raise HTTPException(status_code=422, detail="Invalid numeric input for what-if scenario.") from exc
+    closure_days_raw = payload.get("closure_days")
+    closure_days = int(closure_days_raw) if closure_days_raw not in (None, "") else None
+    return simulate_what_if_scenario(
+        db,
+        scenario_type=scenario_type,
+        hypothetical_loss=hypothetical_loss,
+        coverage_limit=coverage_limit,
+        custom_deductible=custom_deductible,
+        closure_days=closure_days,
+    )

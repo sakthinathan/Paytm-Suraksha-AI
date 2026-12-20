@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import {
   generateAdminAISummary,
+  getAdminAIEvaluation,
   getAdminAIMonitoring,
   getAdminAuditLogs,
   getAdminCatalogue,
@@ -27,6 +28,7 @@ import {
 } from '../services/api'
 import type { AuthSession } from '../services/auth'
 import type {
+  AIEvaluationReport,
   AdminAIMonitoring,
   AdminAISummary,
   AdminAuditRow,
@@ -84,6 +86,8 @@ export function AdminPortal({
   const [audits, setAudits] = useState<AdminAuditRow[]>([])
   const [settings, setSettings] = useState<AdminSettings | null>(null)
   const [aiSummary, setAiSummary] = useState<AdminAISummary | null>(null)
+  const [aiEval, setAiEval] = useState<AIEvaluationReport | null>(null)
+  const [evalBusy, setEvalBusy] = useState(false)
   const [loading, setLoading] = useState(true)
   const [summaryBusy, setSummaryBusy] = useState(false)
   const [error, setError] = useState('')
@@ -335,6 +339,43 @@ export function AdminPortal({
                 <SummaryCard icon={<Sparkles size={18} />} label="Avg Latency" value={`${aiMon.telemetry.avg_latency_ms} ms`} hint={`${aiMon.telemetry.success_count} successes`} />
               </div>
               <p className="muted">{aiMon.reason}</p>
+              <div className="admin-action-bar" style={{ marginTop: 12 }}>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  disabled={evalBusy}
+                  onClick={() => {
+                    setEvalBusy(true)
+                    getAdminAIEvaluation(session.accessToken)
+                      .then(setAiEval)
+                      .catch(err => setError(err instanceof Error ? err.message : 'Evaluation failed.'))
+                      .finally(() => setEvalBusy(false))
+                  }}
+                >
+                  <Sparkles size={16} /> {evalBusy ? 'Running evaluation…' : 'Run Synthetic AI Evaluation'}
+                </button>
+              </div>
+              {aiEval && (
+                <article className="panel-card" style={{ marginTop: 12 }}>
+                  <div className="panel-head">
+                    <div>
+                      <span className="eyebrow">SYNTHETIC EVALUATION · {aiEval.evaluation_dataset}</span>
+                      <h3>Measured Pass Rate: {aiEval.pass_rate_measured}</h3>
+                    </div>
+                    <StatusBadge tone={aiEval.failed_cases === 0 ? 'success' : 'warning'}>
+                      {aiEval.passed_cases}/{aiEval.total_cases} PASSED
+                    </StatusBadge>
+                  </div>
+                  <p className="muted">{aiEval.note}</p>
+                  <ul>
+                    {aiEval.cases.map(c => (
+                      <li key={c.case_id}>
+                        <b>{c.case_id}</b> — {c.name}: {c.passed ? 'PASS' : 'FAIL'}
+                      </li>
+                    ))}
+                  </ul>
+                </article>
+              )}
             </PageHeader>
           ) : null}
 
