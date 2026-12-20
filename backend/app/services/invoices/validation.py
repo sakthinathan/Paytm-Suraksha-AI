@@ -40,7 +40,7 @@ def validate_invoice(data: InvoiceDocumentData) -> InvoiceValidation:
             errors.append(f"{key.upper()}_LENGTH_INVALID")
         if not GSTIN_PATTERN.fullmatch(cleaned):
             errors.append(f"{key.upper()}_FORMAT_INVALID")
-    if header.currency and not re.fullmatch(r"[A-Z]{3}", header.currency):
+    if header.currency is not None and not re.fullmatch(r"[A-Z]{3}", header.currency):
         errors.append("CURRENCY_FORMAT_INVALID")
     if header.invoice_date is None:
         warnings.append("INVOICE_DATE_MISSING_REVIEW_REQUIRED")

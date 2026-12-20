@@ -217,7 +217,7 @@ def test_invalid_json_output_raises_invalid_json(monkeypatch) -> None:
 
 def test_invalid_invoice_schema_logs_field_paths_only(monkeypatch) -> None:
     bad_doc = json.loads(json.dumps(VALID_DOC))
-    bad_doc["header"]["currency"] = "INVALID_SECRET_VALUE"
+    bad_doc["header"]["invoice_date"] = "INVALID_SECRET_VALUE"
     warnings = _mock_response(
         monkeypatch,
         httpx.Response(
@@ -233,7 +233,7 @@ def test_invalid_invoice_schema_logs_field_paths_only(monkeypatch) -> None:
         _make_provider().extract(b"%PDF-1.4", "application/pdf")
     assert exc.value.code == "schema_validation_error"
     extra = warnings[0][1]["extra"]
-    assert any(item.startswith("header.currency:") for item in extra["validation_error_fields"])
+    assert any(item.startswith("header.invoice_date:") for item in extra["validation_error_fields"])
     assert extra["exception_class"] == "ValidationError"
     assert "INVALID_SECRET_VALUE" not in json.dumps(warnings)
 

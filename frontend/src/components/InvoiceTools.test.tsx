@@ -81,7 +81,75 @@ describe('invoice workflow UI', () => {
     render(<InvoiceDetail token="token" invoice={geminiInvoice} onChange={vi.fn()} onManageConsent={vi.fn()}/>)
     expect(screen.getByText(/GEMINI · gemini-3.8-flash/)).toBeTruthy()
     expect(screen.getByText(/Fallback used \(OPENAI_RESPONSES → GEMINI\)/)).toBeTruthy()
-    expect(screen.getByText(/Extraction attempts audit \(2\)/)).toBeTruthy()
+    expect(screen.getByTestId('latest-extraction-summary').textContent).toContain('VALIDATION PASSED')
+    expect(screen.getByText(/Historical extraction attempts \(1\)/)).toBeTruthy()
+    expect(screen.getByText(/OPENAI_RESPONSES \(gpt-4o-mini\) · FAILED/)).toBeTruthy()
+  })
+  it('shows currency correction message, disables confirm on error, and clears error after save', async () => {
+    const invalidInvoice: Invoice = {
+      ...base,
+      extraction: {
+        ...base.extraction!,
+        validation: { status: 'INVALID', errors: ['CURRENCY_FORMAT_INVALID'], warnings: [], differences: [] },
+      },
+    }
+    const fixedData: InvoiceData = { ...data, header: { ...data.header, currency: 'INR' } }
+    const fixedInvoice: Invoice = {
+      ...base,
+      extraction: {
+        ...base.extraction!,
+        reviewed_output: fixedData,
+        validation: { status: 'VALID', errors: [], warnings: [], differences: [] },
+      },
+    }
+    mocks.reviewInvoice.mockResolvedValueOnce(fixedInvoice)
+    const onChange = vi.fn()
+    const { rerender } = render(<InvoiceDetail token="token" invoice={invalidInvoice} onChange={onChange} onManageConsent={vi.fn()}/>)
+    expect(screen.getByText(/Currency format invalid — enter a 3-letter ISO 4217 code/)).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Confirm invoice' }) as HTMLButtonElement).disabled).toBe(true)
+
+    fireEvent.change(screen.getByLabelText(/^Currency/), { target: { value: 'Rs.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save merchant corrections' }))
+    await waitFor(() => expect(mocks.reviewInvoice).toHaveBeenCalled())
+    expect(onChange).toHaveBeenCalledWith(fixedInvoice)
+
+    rerender(<InvoiceDetail token="token" invoice={fixedInvoice} onChange={onChange} onManageConsent={vi.fn()}/>)
+    expect(screen.queryByText(/Currency format invalid/)).toBeNull()
+    expect((screen.getByRole('button', { name: 'Confirm invoice' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+  it('renders FALLBACK FAILED and newest-first historical attempts cleanly', () => {
+    const multiAttemptInvoice: Invoice = {
+      ...base,
+      extraction: {
+        ...base.extraction!,
+        extraction_version: 2,
+        provider: 'OPENAI_RESPONSES',
+        model: 'gpt-6.1-terra',
+        metadata: { ...base.extraction!.metadata, provider: 'OPENAI_RESPONSES', model: 'gpt-6.1-terra', warnings: [] },
+        validation: { status: 'VALID', errors: [], warnings: [], differences: [] },
+      },
+      extraction_attempts: [
+        {
+          id: 'att-3', invoice_id: 'invoice-1', extraction_id: 'extract-2', extraction_version: 2,
+          provider: 'OPENAI_RESPONSES', model: 'gpt-6.1-terra', attempt_number: 1, is_fallback: false,
+          started_at: '2026-01-02T00:00:00Z', completed_at: '2026-01-02T00:00:01Z',
+          status: 'SUCCESS', error_category: null, validation_status: 'PASSED', response_id: 'resp-3',
+          consent_text_version: 'v2-multi-ai',
+        },
+        {
+          id: 'att-2', invoice_id: 'invoice-1', extraction_id: null, extraction_version: null,
+          provider: 'GEMINI', model: 'gemini-2.5-flash', attempt_number: 2, is_fallback: true,
+          started_at: '2026-01-01T00:00:02Z', completed_at: '2026-01-01T00:00:03Z',
+          status: 'FAILED', error_category: 'provider_http_error', validation_status: 'SKIPPED', response_id: null,
+          consent_text_version: 'v2-multi-ai',
+        },
+      ],
+    }
+    render(<InvoiceDetail token="token" invoice={multiAttemptInvoice} onChange={vi.fn()} onManageConsent={vi.fn()}/>)
+    expect(screen.getByTestId('latest-extraction-summary').textContent).toContain('v2')
+    expect(screen.getByTestId('latest-extraction-summary').textContent).toContain('VALIDATION PASSED')
+    expect(screen.getByText(/FALLBACK FAILED/)).toBeTruthy()
+    expect(screen.getByText(/Provider returned an HTTP error/)).toBeTruthy()
   })
   it('shows safe failure message and retry button when all providers fail', () => {
     const failedInvoice: Invoice = { ...base, status: 'FAILED', extraction: null }

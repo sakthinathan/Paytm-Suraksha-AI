@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import re
 import uuid
 from datetime import UTC, datetime
@@ -59,6 +60,7 @@ class InvoiceNotFoundError(Exception):
     pass
 
 
+logger = logging.getLogger(__name__)
 MAX_DISPLAY_NAME = 255
 SAFE_NAME = re.compile(r"[^\w .()\-]+", re.UNICODE)
 
@@ -320,21 +322,43 @@ def _make_extraction_view(extraction: InvoiceExtraction) -> InvoiceExtractionVie
         if extraction.reviewed_output
         else None
     )
-    differences = [
-        ReconciliationDifference.model_validate(value)
-        for value in (
-            (extraction.reviewed_validation or {}).get("differences")
-            if reviewed
-            else extraction.reconciliation_differences
-        )
-    ]
-    validation_data = extraction.reviewed_validation if reviewed else None
-    validation = InvoiceValidation(
-        status=(validation_data or {}).get("status", extraction.validation_status),
-        errors=(validation_data or {}).get("errors", extraction.validation_errors),
-        warnings=(validation_data or {}).get("warnings", extraction.validation_warnings),
-        differences=differences,
-    )
+    if reviewed is not None:
+        validation_data = extraction.reviewed_validation
+        if validation_data is None or (
+            "CURRENCY_FORMAT_INVALID" in (validation_data.get("errors") or [])
+            and reviewed.header.currency is not None
+            and re.fullmatch(r"[A-Z]{3}", reviewed.header.currency)
+        ):
+            validation = validate_invoice(reviewed)
+        else:
+            differences = [
+                ReconciliationDifference.model_validate(value)
+                for value in (validation_data.get("differences") or [])
+            ]
+            validation = InvoiceValidation(
+                status=validation_data.get("status", "VALID"),
+                errors=validation_data.get("errors", []),
+                warnings=validation_data.get("warnings", []),
+                differences=differences,
+            )
+    else:
+        if (
+            "CURRENCY_FORMAT_INVALID" in (extraction.validation_errors or [])
+            and raw.header.currency is not None
+            and re.fullmatch(r"[A-Z]{3}", raw.header.currency)
+        ):
+            validation = validate_invoice(raw)
+        else:
+            differences = [
+                ReconciliationDifference.model_validate(value)
+                for value in (extraction.reconciliation_differences or [])
+            ]
+            validation = InvoiceValidation(
+                status=extraction.validation_status,
+                errors=extraction.validation_errors,
+                warnings=extraction.validation_warnings,
+                differences=differences,
+            )
     metadata = ExtractionMetadata(
         provider=extraction.provider,
         model=extraction.model,
@@ -344,7 +368,7 @@ def _make_extraction_view(extraction: InvoiceExtraction) -> InvoiceExtractionVie
         schema_validation_status="PASSED" if extraction.extraction_status == "COMPLETED" else "FAILED",
         overall_confidence=extraction.overall_confidence,
         field_confidence=extraction.field_confidence,
-        warnings=extraction.provider_warnings + extraction.validation_warnings,
+        warnings=extraction.provider_warnings,
         extracted_at=extraction.created_at,
     )
     return InvoiceExtractionView(
@@ -547,12 +571,26 @@ def process_invoice(
             invoice.id,
             "invoice.processing_succeeded",
             {
+                "extraction_id": str(extraction.id),
+                "extraction_version": next_version,
                 "provider": metadata.provider,
                 "primary_provider": metadata.primary_provider or metadata.provider,
                 "fallback_used": metadata.fallback_used,
                 "model": metadata.model,
                 "validation_status": validation.status,
                 "consent_text_version": consent_version,
+            },
+        )
+        logger.info(
+            "invoice_processing_persisted",
+            extra={
+                "invoice_id": str(invoice.id),
+                "extraction_id": str(extraction.id),
+                "extraction_version": next_version,
+                "provider": metadata.provider,
+                "model": metadata.model,
+                "validation_status": validation.status,
+                "fallback_used": metadata.fallback_used,
             },
         )
         db.commit()
@@ -673,6 +711,16 @@ def review_invoice(
         invoice.id,
         "invoice.reviewed",
         {
+            "extraction_id": str(extraction.id),
+            "extraction_version": extraction.extraction_version,
+            "validation_status": validation.status,
+        },
+    )
+    logger.info(
+        "invoice_reviewed_persisted",
+        extra={
+            "invoice_id": str(invoice.id),
+            "extraction_id": str(extraction.id),
             "extraction_version": extraction.extraction_version,
             "validation_status": validation.status,
         },
@@ -695,6 +743,8 @@ def confirm_invoice(
         raise InvoiceConflictError("Review the extracted values before confirming")
     reviewed = InvoiceDocumentData.model_validate(extraction.reviewed_output)
     validation = validate_invoice(reviewed)
+    extraction.reviewed_output = reviewed.model_dump(mode="json")
+    extraction.reviewed_validation = validation.model_dump(mode="json")
     required_header = {
         "supplier_name": reviewed.header.supplier_name,
         "invoice_number": reviewed.header.invoice_number,

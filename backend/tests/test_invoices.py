@@ -520,3 +520,100 @@ def test_extraction_schema_rejects_extra_metadata_from_merchant() -> None:
     schema["provider"] = "FORGED"
     with pytest.raises(ValidationError):
         InvoiceDocumentData.model_validate(schema)
+
+
+@pytest.mark.parametrize(
+    ("raw_currency", "expected"),
+    [
+        ("INR", "INR"),
+        ("inr", "INR"),
+        (" ₹ ", "INR"),
+        ("Rs", "INR"),
+        ("Rs.", "INR"),
+        ("Indian Rupees", "INR"),
+        ("INR ₹", "INR"),
+        ("USD", "USD"),
+        ("usd", "USD"),
+        ("US Dollars", "USD"),
+        ("EUR", "EUR"),
+        ("Euro", "EUR"),
+    ],
+)
+def test_currency_normalization_and_validation(raw_currency: str, expected: str) -> None:
+    payload = valid_review()
+    payload["header"]["currency"] = raw_currency
+    parsed = InvoiceDocumentData.model_validate(payload)
+    assert parsed.header.currency == expected
+    validation = validate_invoice(parsed)
+    assert "CURRENCY_FORMAT_INVALID" not in validation.errors
+
+
+def test_unknown_or_missing_currency_is_not_silently_converted() -> None:
+    unknown_payload = valid_review()
+    unknown_payload["header"]["currency"] = "Dollars"
+    unknown_parsed = InvoiceDocumentData.model_validate(unknown_payload)
+    assert unknown_parsed.header.currency == "Dollars"
+    unknown_validation = validate_invoice(unknown_parsed)
+    assert "CURRENCY_FORMAT_INVALID" in unknown_validation.errors
+
+    missing_payload = valid_review()
+    missing_payload["header"]["currency"] = "   "
+    missing_parsed = InvoiceDocumentData.model_validate(missing_payload)
+    assert missing_parsed.header.currency is None
+    missing_validation = validate_invoice(missing_parsed)
+    assert "CURRENCY_FORMAT_INVALID" not in missing_validation.errors
+
+
+def test_review_recalculates_validation_and_blocks_invalid_confirmation(invoice_api) -> None:
+    client, _, _ = invoice_api
+    user_id = uuid.uuid4()
+    merchant(client, user_id, "88")
+    invoice_consent(client, user_id)
+    up = upload(client, user_id, "currency.pdf", pdf_bytes())
+    assert up.status_code == 201
+    invoice_id = up.json()["invoice"]["invoice_id"]
+    assert (
+        client.post(
+            f"/api/v1/invoices/{invoice_id}/process",
+            headers={**headers(user_id), "Idempotency-Key": "proc-currency"},
+        ).status_code
+        == 200
+    )
+
+    bad_review = valid_review()
+    bad_review["header"]["currency"] = "Dollars"
+    saved_bad = client.patch(
+        f"/api/v1/invoices/{invoice_id}/review",
+        headers=headers(user_id),
+        json=bad_review,
+    )
+    assert saved_bad.status_code == 200
+    assert "CURRENCY_FORMAT_INVALID" in saved_bad.json()["extraction"]["validation"]["errors"]
+    assert (
+        client.post(
+            f"/api/v1/invoices/{invoice_id}/confirm", headers=headers(user_id)
+        ).status_code
+        == 409
+    )
+
+    good_review = valid_review()
+    good_review["header"]["currency"] = "Rs."
+    saved_good = client.patch(
+        f"/api/v1/invoices/{invoice_id}/review",
+        headers=headers(user_id),
+        json=good_review,
+    )
+    assert saved_good.status_code == 200
+    assert saved_good.json()["extraction"]["reviewed_output"]["header"]["currency"] == "INR"
+    assert saved_good.json()["extraction"]["validation"]["errors"] == []
+
+    confirmed = client.post(
+        f"/api/v1/invoices/{invoice_id}/confirm", headers=headers(user_id)
+    )
+    assert confirmed.status_code == 200
+    assert confirmed.json()["status"] == "CONFIRMED"
+
+    fetched = client.get(f"/api/v1/invoices/{invoice_id}", headers=headers(user_id))
+    assert fetched.status_code == 200
+    assert fetched.json()["status"] == "CONFIRMED"
+    assert fetched.json()["confirmed_data"]["header"]["currency"] == "INR"
