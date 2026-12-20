@@ -32,7 +32,7 @@ class Invoice(Base):
             name="ck_invoices_content_type",
         ),
         CheckConstraint(
-            "status IN ('UPLOADED', 'PROCESSING', 'REVIEW_REQUIRED', 'CONFIRMED', 'FAILED', 'REJECTED')",
+            "status IN ('UPLOADED', 'PROCESSING', 'REVIEW_REQUIRED', 'CONFIRMED', 'FAILED', 'REJECTED', 'DELETED')",
             name="ck_invoices_status",
         ),
         Index("uq_invoices_merchant_sha256", "merchant_id", "file_sha256", unique=True),
@@ -54,6 +54,22 @@ class Invoice(Base):
     reviewed_header: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     confirmed_header: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     rejection_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    retention_category: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="unconfirmed_invoice"
+    )
+    retention_reason: Mapped[str] = mapped_column(
+        String(255), nullable=False, default="Platform invoice processing and merchant review"
+    )
+    retention_review_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    legal_hold: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    legal_hold_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    legal_hold_set_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deletion_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
     uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

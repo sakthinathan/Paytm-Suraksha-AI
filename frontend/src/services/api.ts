@@ -26,6 +26,7 @@ import type {
   InsuranceProduct,
   Invoice,
   InvoiceData,
+  InvoiceDeletionResult,
   InvoiceExtraction,
   Merchant,
   MerchantCreate,
@@ -161,6 +162,8 @@ export const getInvoiceExtraction = (token: string, invoiceId: string) => reques
 export const reviewInvoice = (token: string, invoiceId: string, payload: InvoiceData) => request<Invoice>(`/api/v1/invoices/${invoiceId}/review`, token, { method: 'PATCH', body: JSON.stringify(payload) })
 export const confirmInvoice = (token: string, invoiceId: string) => request<Invoice>(`/api/v1/invoices/${invoiceId}/confirm`, token, { method: 'POST' })
 export const rejectInvoice = (token: string, invoiceId: string, reason: string) => request<Invoice>(`/api/v1/invoices/${invoiceId}/reject`, token, { method: 'POST', body: JSON.stringify({ reason }) })
+export const deleteInvoice = (token: string, invoiceId: string, reason?: string) => request<InvoiceDeletionResult>(`/api/v1/invoices/${invoiceId}`, token, { method: 'DELETE', body: JSON.stringify({ reason: reason ?? 'Merchant requested deletion' }) })
+export const setInvoiceLegalHold = (token: string, invoiceId: string, legalHold: boolean, reason?: string) => request<Invoice>(`/api/v1/invoices/${invoiceId}/legal-hold`, token, { method: 'POST', body: JSON.stringify({ legal_hold: legalHold, reason }) })
 export async function downloadInvoiceFile(token: string, invoiceId: string) {
   let response: Response
   try {

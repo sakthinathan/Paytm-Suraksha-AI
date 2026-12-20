@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     invoice_storage_bucket: str = "invoices-demo"
     invoice_max_file_size_bytes: int = 10 * 1024 * 1024
     invoice_max_pdf_pages: int = 10
+    invoice_retention_days_unconfirmed: int = 90
+    invoice_retention_days_confirmed: int = 365
+    invoice_retention_days_deleted_tombstone: int = 365
     ai_mode: str = "auto"
     invoice_extraction_provider: str = "mock"
     invoice_extraction_primary_provider: str = ""

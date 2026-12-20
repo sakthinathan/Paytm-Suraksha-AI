@@ -21,9 +21,13 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.models import Invoice, Merchant
 from app.schemas.invoices import (
+    InvoiceDeletionInput,
+    InvoiceDeletionResult,
     InvoiceExtractionView,
+    InvoiceLegalHoldInput,
     InvoiceRead,
     InvoiceRejectInput,
+    InvoiceRetentionPolicyRead,
     ReviewInvoiceInput,
     UploadInvoiceResult,
 )
@@ -35,6 +39,7 @@ from app.services.invoices.service import (
     InvoiceNotFoundError,
     display_filename,
     get_owned_invoice,
+    get_retention_policy,
     invoice_read,
     latest_extraction,
     read_invoice_file,
@@ -42,10 +47,12 @@ from app.services.invoices.service import (
     require_invoice_consent,
 )
 from app.services.invoices.service import confirm_invoice as confirm_invoice_service
+from app.services.invoices.service import delete_invoice as delete_invoice_service
 from app.services.invoices.service import list_invoices as list_invoices_service
 from app.services.invoices.service import process_invoice as process_invoice_service
 from app.services.invoices.service import reject_invoice as reject_invoice_service
 from app.services.invoices.service import review_invoice as review_invoice_service
+from app.services.invoices.service import set_invoice_legal_hold as set_invoice_legal_hold_service
 from app.services.invoices.service import upload_invoice as upload_invoice_service
 from app.services.invoices.storage import StorageError
 from app.services.merchant_service import lock_merchant_for_user
@@ -181,6 +188,14 @@ def list_invoices(
         invoice_read(db, invoice, include_extraction=False)
         for invoice in list_invoices_service(db, merchant, limit)
     ]
+
+
+@router.get("/retention-policy", response_model=InvoiceRetentionPolicyRead)
+def invoice_retention_policy(
+    user: AuthenticatedUser = Depends(get_current_user),
+) -> InvoiceRetentionPolicyRead:
+    del user
+    return get_retention_policy()
 
 
 @router.get("/{invoice_id}", response_model=InvoiceRead)
@@ -322,3 +337,47 @@ def get_invoice_file(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+@router.post("/{invoice_id}/legal-hold", response_model=InvoiceRead)
+def update_invoice_legal_hold(
+    invoice_id: uuid.UUID,
+    payload: InvoiceLegalHoldInput,
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> InvoiceRead:
+    merchant = _merchant(db, user)
+    invoice = _invoice(db, merchant, invoice_id)
+    try:
+        updated = set_invoice_legal_hold_service(
+            db, user, merchant, invoice, legal_hold=payload.legal_hold, reason=payload.reason
+        )
+    except InvoiceInputError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except InvoiceConflictError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return invoice_read(db, updated)
+
+
+@router.delete("/{invoice_id}", response_model=InvoiceDeletionResult)
+def delete_invoice(
+    invoice_id: uuid.UUID,
+    payload: InvoiceDeletionInput | None = None,
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> InvoiceDeletionResult:
+    merchant = _merchant(db, user)
+    invoice = _invoice(db, merchant, invoice_id)
+    try:
+        return delete_invoice_service(
+            db, user, merchant, invoice, reason=payload.reason if payload else None
+        )
+    except InvoiceConflictError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except StorageError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=503, detail="Private invoice storage is unavailable"
+        ) from exc
