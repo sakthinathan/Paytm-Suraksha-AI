@@ -76,6 +76,30 @@ class InvoiceHeader(BaseModel):
     total_amount: Decimal | None = None
     purchase_category: PurchaseCategory | None = None
 
+    @field_validator("invoice_date", mode="before")
+    @classmethod
+    def parse_invoice_date(cls, value: Any) -> Any:
+        if value is None:
+            return None
+        if isinstance(value, datetime):
+            return value.date()
+        if isinstance(value, date):
+            return value
+        if isinstance(value, str):
+            trimmed = value.strip()
+            if not trimmed:
+                return None
+            for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%d-%b-%Y", "%d %b %Y"):
+                try:
+                    return datetime.strptime(trimmed, fmt).date()
+                except ValueError:
+                    continue
+            try:
+                return datetime.fromisoformat(trimmed).date()
+            except ValueError:
+                return trimmed
+        return value
+
     @field_validator("currency", mode="before")
     @classmethod
     def normalize_currency(cls, value: Any) -> Any:

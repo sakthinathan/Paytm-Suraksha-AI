@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -38,6 +39,8 @@ from app.schemas.invoices import InvoiceDocumentData
 from app.services.consent_service import ConsentRequiredError, assert_active_consent
 from app.services.eligibility.pricing import calculate_indicative_premium
 from app.services.eligibility.rules import evaluate_rules
+
+logger = logging.getLogger(__name__)
 
 
 class InsuranceConsentRequiredError(Exception):
@@ -313,7 +316,12 @@ def _load_confirmed_invoice(
     db: Session, merchant: Merchant, invoice_id: uuid.UUID
 ) -> tuple[Invoice, InvoiceExtraction | None, InvoiceDocumentData | None]:
     invoice = db.scalar(
-        select(Invoice).where(Invoice.id == invoice_id, Invoice.merchant_id == merchant.id)
+        select(Invoice).where(
+            Invoice.id == invoice_id,
+            Invoice.merchant_id == merchant.id,
+            Invoice.status != "DELETED",
+            Invoice.deleted_at.is_(None),
+        )
     )
     if invoice is None:
         raise InsuranceNotFoundError("invoice", invoice_id)
@@ -440,6 +448,21 @@ def _build_decision(
             and event.currency == "INR"
             and event.category in {"inventory_restock", "inventory_purchase"}
         )
+    evaluated_today = datetime.now(UTC).date()
+    max_age_days = int(rule.configuration.get("max_invoice_age_days", 120))
+    logger.info(
+        "eligibility_date_evaluated",
+        extra={
+            "product_id": str(product.id),
+            "invoice_id": str(invoice.id),
+            "extraction_version": extraction.extraction_version if extraction else None,
+            "invoice_date": data.header.invoice_date.isoformat()
+            if data.header.invoice_date
+            else None,
+            "evaluated_today_utc": evaluated_today.isoformat(),
+            "max_invoice_age_days": max_age_days,
+        },
+    )
     status, reasons = evaluate_rules(
         merchant_active=merchant.status == "active",
         product_current=current,
@@ -454,7 +477,7 @@ def _build_decision(
         risk_event_required=bool(rule.configuration.get("requires_restocking_signal", False)),
         risk_event_supplied=payload.risk_event_id is not None,
         risk_event_qualified=event_qualified,
-        today=datetime.now(UTC).date(),
+        today=evaluated_today,
     )
     premium = None
     calculation_version = None
